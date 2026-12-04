@@ -27,7 +27,8 @@ const CUSTOMER_KEYS = new Set(['pps_orders', 'pps_inquiries', 'pps_clients']);
 const PRIVATE_KEYS = new Set([
   'pps_quotes', 'pps_quotations', 'pps_seq_quotations', 'pps_seq_quote_files',
   'pps_deliveries', 'pps_lpos', 'pps_notifications', 'pps_users',
-  'pps_receipts', 'pps_deliveries_seq', 'pps_lpos_seq'
+  'pps_receipts', 'pps_deliveries_seq', 'pps_lpos_seq',
+  'pps_letters', 'pps_letters_seq', 'pps_letterhead'
 ]);
 const ALL_KEYS = new Set([...PUBLIC_KEYS, ...CUSTOMER_KEYS, ...PRIVATE_KEYS]);
 const MAX_BYTES = 4 * 1024 * 1024;
