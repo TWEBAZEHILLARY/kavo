@@ -52,6 +52,52 @@ function safeEqual(a, b) {
 // admin (open mode, as before) so nothing breaks until the secret is added.
 const isAdmin = (req, env) => !env.ADMIN_TOKEN || safeEqual(req.headers.get('x-admin-token'), env.ADMIN_TOKEN);
 
+// ── Staff sessions (v26) ──────────────────────────────────────────────────
+// Employees sign in on ANY device with their own username + password. The
+// server checks them against pps_users and issues a session token, so staff
+// no longer need the master admin password to sync. Sessions end when the
+// account is suspended, deleted, its password is changed, or the admin
+// presses "Sign out everywhere" (user.sessionsRevokedAt).
+const STAFF_TTL = 12 * 3600e3, STAFF_TTL_LONG = 30 * 864e5;
+let usersCache = { at: 0, list: null };
+async function readUsers(db, fresh) {
+  if (!fresh && usersCache.list && Date.now() - usersCache.at < 8000) return usersCache.list;
+  const row = await db.prepare("SELECT json FROM sync WHERE key = 'pps_users'").first();
+  let l = []; try { l = row ? JSON.parse(row.json) : []; } catch (e) {} if (!Array.isArray(l)) l = [];
+  usersCache = { at: Date.now(), list: l }; return l;
+}
+const publicUser = (u) => { const o = { ...u }; delete o.password; delete o._newPw; return o; };
+async function sessionOf(req, env) {
+  const t = String(req.headers.get('x-admin-token') || '');
+  if (!/^st_[A-Za-z0-9_-]{20,}$/.test(t) || !env.DB) return null;
+  await ensureTable(env.DB);
+  const row = await env.DB.prepare('SELECT * FROM staff_sessions WHERE token = ?').bind(t).first();
+  if (!row || row.expires_at < Date.now()) return null;
+  const u = (await readUsers(env.DB)).find((x) => x && x.id === row.user_id);
+  if (!u || u.isActive === false || (Number(u.sessionsRevokedAt) || 0) > row.created_at) return null;
+  return { token: t, user: u, role: u.role === 'admin' ? 'admin' : 'staff', created: row.created_at };
+}
+// Full access = master token, or a signed-in employee/admin session.
+async function accessOf(req, env) {
+  if (isAdmin(req, env)) return { admin: true, role: 'admin', master: true, session: null };
+  const s = await sessionOf(req, env);
+  return s ? { admin: true, role: s.role, master: false, session: s } : { admin: false, role: null, master: false, session: null };
+}
+const newToken = () => { const b = new Uint8Array(24); crypto.getRandomValues(b); return 'st_' + btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+
+// Tiny user-agent reader for the visitor reports.
+function uaInfo(ua) {
+  ua = String(ua || '');
+  const device = /ipad|tablet/i.test(ua) ? 'Tablet' : /mobile|android|iphone/i.test(ua) ? 'Mobile' : 'Desktop';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
+    : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) && /Version\//.test(ua) ? 'Safari' : /bot|crawl|spider/i.test(ua) ? 'Bot' : 'Other';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Other';
+  return { device, browser, os, bot: /bot|crawl|spider|slurp|preview|headless/i.test(ua) };
+}
+const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+const EAT = 3 * 3600e3; // Kampala time (UTC+3) for "today"
+const dayStart = (t) => Math.floor((t + EAT) / 864e5) * 864e5 - EAT;
+
 // Writes must come from this site (blocks other websites posting into the DB).
 function sameOrigin(req, url) {
   const o = req.headers.get('origin');
@@ -146,6 +192,14 @@ async function ensureTable(db) {
   await db.prepare('CREATE TABLE IF NOT EXISTS imgs (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, path TEXT, ref TEXT, country TEXT, city TEXT, device TEXT, ip TEXT)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, client_id TEXT, hash TEXT, salt TEXT, provider TEXT, created_at INTEGER NOT NULL, last_login INTEGER, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0)').run();
+  // v26: staff sessions, live presence, richer visit records
+  await db.prepare('CREATE TABLE IF NOT EXISTS staff_sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ip TEXT, device TEXT)').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS staff_logins (username TEXT PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0)').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS staff_seen (user_id TEXT PRIMARY KEY, name TEXT, last_at INTEGER, last_login INTEGER, city TEXT, country TEXT, device TEXT, browser TEXT, path TEXT)').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS presence (sid TEXT PRIMARY KEY, vid TEXT, kind TEXT, user_id TEXT, name TEXT, email TEXT, path TEXT, country TEXT, city TEXT, device TEXT, browser TEXT, os TEXT, ip TEXT, first_at INTEGER, last_at INTEGER)').run();
+  for (const col of ['vid TEXT', 'sid TEXT', 'kind TEXT', 'name TEXT', 'email TEXT', 'browser TEXT', 'os TEXT', 'lang TEXT', 'screen TEXT', 'region TEXT']) {
+    try { await db.prepare('ALTER TABLE visits ADD COLUMN ' + col).run(); } catch (e) { /* already there */ }
+  }
   tableReady = true;
 }
 
@@ -307,7 +361,8 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
     if (url.pathname === '/api/health') {
-      const out = { ok: true, version: 'v21', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: isAdmin(request, env), now: Date.now() };
+      const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
+      const out = { ok: true, version: 'v26', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -322,7 +377,9 @@ export default {
     }
     if (!env.DB) return json({ error: 'D1 database not bound. Add [[d1_databases]] to wrangler.toml.' }, 503);
     if (request.method !== 'GET' && request.method !== 'HEAD' && !sameOrigin(request, url)) return json({ error: 'Forbidden' }, 403);
-    const admin = isAdmin(request, env);
+    let access;
+    try { await ensureTable(env.DB); access = await accessOf(request, env); } catch (e) { access = { admin: isAdmin(request, env), role: null }; }
+    const admin = !!access.admin;
 
     try {
       await ensureTable(env.DB);
@@ -335,12 +392,13 @@ export default {
         const now = Date.now();
         // One visit per IP per 30 s (stops refresh spam filling the table).
         const dup = await env.DB.prepare('SELECT id FROM visits WHERE ip = ? AND at > ?').bind(ip, now - 30000).first();
-        if (!dup) {
-          const ua = request.headers.get('user-agent') || '';
-          const device = /mobile|android|iphone/i.test(ua) ? 'Mobile' : /ipad|tablet/i.test(ua) ? 'Tablet' : 'Desktop';
-          await env.DB.prepare('INSERT INTO visits (at, path, ref, country, city, device, ip) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .bind(now, String(b.path || '/').slice(0, 200), String(b.ref || '').slice(0, 300), cf.country || '', cf.city || '', device, ip).run();
-          await env.DB.prepare('DELETE FROM visits WHERE at < ?').bind(now - 30 * 864e5).run();
+        const ui = uaInfo(request.headers.get('user-agent'));
+        if (!dup && !ui.bot) {
+          const who = b.client && typeof b.client === 'object' ? b.client : {};
+          await env.DB.prepare('INSERT INTO visits (at, path, ref, country, city, region, device, ip, vid, sid, kind, name, email, browser, os, lang, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(now, clip(b.path || '/', 200), clip(b.ref, 300), cf.country || '', cf.city || '', cf.region || '', ui.device, ip,
+              clip(b.vid, 40), clip(b.sid, 40), who.email ? 'client' : 'visitor', clip(who.name, 80), clip(who.email, 120), ui.browser, ui.os, clip(b.lang, 20), clip(b.screen, 20)).run();
+          await env.DB.prepare('DELETE FROM visits WHERE at < ?').bind(now - 90 * 864e5).run();
         }
         return json({ ok: true });
       }
@@ -350,6 +408,84 @@ export default {
         const { results } = await env.DB.prepare('SELECT id, at, path, ref, country, city, device FROM visits WHERE at > ? ORDER BY at DESC LIMIT 50').bind(since).all();
         const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM visits WHERE at > ?').bind(Date.now() - 864e5).first();
         return json({ now: Date.now(), last: results, today: today ? today.n : 0 });
+      }
+
+      // ── v26: employee sign-in from any device ──────────────────────────────
+      if (url.pathname === '/api/staff/login' && request.method === 'POST') {
+        let b = {}; try { b = await request.json(); } catch (e) {}
+        const uname = String(b.username || '').trim().toLowerCase(), pw = String(b.password || '');
+        if (!uname || !pw) return json({ code: 'bad_request' }, 400);
+        const now = Date.now();
+        const lock = await env.DB.prepare('SELECT * FROM staff_logins WHERE username = ?').bind(uname).first();
+        if (lock && lock.locked_until > now) return json({ code: 'locked', retryIn: Math.ceil((lock.locked_until - now) / 60000) }, 429);
+        const u = (await readUsers(env.DB, true)).find((x) => x && String(x.username || '').toLowerCase() === uname);
+        if (!u || !safeEqual(u.password, pw)) {
+          const fails = ((lock && lock.fails) || 0) + 1;
+          await env.DB.prepare('INSERT INTO staff_logins (username, fails, locked_until) VALUES (?, ?, ?) ON CONFLICT(username) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until')
+            .bind(uname, fails >= 5 ? 0 : fails, fails >= 5 ? now + 15 * 60000 : 0).run();
+          return json({ code: fails >= 5 ? 'locked' : 'wrong', retryIn: fails >= 5 ? 15 : undefined, left: Math.max(0, 5 - fails) }, fails >= 5 ? 429 : 401);
+        }
+        if (u.isActive === false) return json({ code: 'suspended' }, 403);
+        await env.DB.prepare('DELETE FROM staff_logins WHERE username = ?').bind(uname).run();
+        const token = newToken(), ui = uaInfo(request.headers.get('user-agent')), cf = request.cf || {};
+        await env.DB.prepare('INSERT INTO staff_sessions (token, user_id, created_at, expires_at, ip, device) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(token, u.id, now, now + (b.remember ? STAFF_TTL_LONG : STAFF_TTL), request.headers.get('cf-connecting-ip') || '', ui.device + ' · ' + ui.browser).run();
+        await env.DB.prepare('INSERT INTO staff_seen (user_id, name, last_at, last_login, city, country, device, browser, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, last_at = excluded.last_at, last_login = excluded.last_login, city = excluded.city, country = excluded.country, device = excluded.device, browser = excluded.browser')
+          .bind(u.id, clip(((u.firstName || '') + ' ' + (u.lastName || '')).trim() || u.username, 80), now, now, cf.city || '', cf.country || '', ui.device, ui.browser, '/admin').run();
+        await env.DB.prepare('DELETE FROM staff_sessions WHERE expires_at < ?').bind(now).run();
+        return json({ ok: true, token, user: publicUser(u) });
+      }
+      if (url.pathname === '/api/staff/logout' && request.method === 'POST') {
+        const t = String(request.headers.get('x-admin-token') || '');
+        if (/^st_/.test(t)) await env.DB.prepare('DELETE FROM staff_sessions WHERE token = ?').bind(t).run();
+        return json({ ok: true });
+      }
+
+      // ── v26: live presence (heartbeat every ~30 s from every open page) ────
+      if (url.pathname === '/api/ping' && request.method === 'POST') {
+        let b = {}; try { b = await request.json(); } catch (e) {}
+        const sid = clip(b.sid, 40); if (!/^[A-Za-z0-9_-]{8,40}$/.test(sid)) return json({ ok: false }, 400);
+        const ui = uaInfo(request.headers.get('user-agent')); if (ui.bot) return json({ ok: true });
+        const cf = request.cf || {}, now = Date.now();
+        let kind = b.kind === 'client' ? 'client' : 'visitor', name = clip(b.name, 80), email = clip(b.email, 120), uidv = clip(b.userId, 40);
+        if (b.kind === 'staff') {
+          if (access.session) { kind = 'staff'; uidv = access.session.user.id; const u = access.session.user; name = ((u.firstName || '') + ' ' + (u.lastName || '')).trim() || u.username; email = u.email || ''; }
+          else if (access.master) { kind = 'staff'; }
+          else kind = 'visitor';
+        }
+        await env.DB.prepare('INSERT INTO presence (sid, vid, kind, user_id, name, email, path, country, city, device, browser, os, ip, first_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sid) DO UPDATE SET kind = excluded.kind, user_id = excluded.user_id, name = excluded.name, email = excluded.email, path = excluded.path, last_at = excluded.last_at')
+          .bind(sid, clip(b.vid, 40), kind, uidv, name, email, clip(b.path || '/', 200), cf.country || '', cf.city || '', ui.device, ui.browser, ui.os, request.headers.get('cf-connecting-ip') || '', now, now).run();
+        if (kind === 'staff' && uidv) {
+          await env.DB.prepare('INSERT INTO staff_seen (user_id, name, last_at, city, country, device, browser, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, last_at = excluded.last_at, city = excluded.city, country = excluded.country, device = excluded.device, browser = excluded.browser, path = excluded.path')
+            .bind(uidv, name, now, cf.city || '', cf.country || '', ui.device, ui.browser, clip(b.path, 200)).run();
+        }
+        if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM presence WHERE last_at < ?').bind(now - 864e5).run();
+        return json({ ok: true });
+      }
+      if (url.pathname === '/api/online' && request.method === 'GET') {
+        if (!admin) return json({ error: 'Admin token required' }, 401);
+        const now = Date.now();
+        const { results } = await env.DB.prepare('SELECT sid, vid, kind, user_id, name, email, path, country, city, device, browser, os, first_at, last_at FROM presence WHERE last_at > ? ORDER BY last_at DESC LIMIT 300').bind(now - 75000).all();
+        const seen = await env.DB.prepare('SELECT * FROM staff_seen').all();
+        return json({ now, online: results, staff: seen.results || [] });
+      }
+      if (url.pathname === '/api/analytics' && request.method === 'GET') {
+        if (!admin) return json({ error: 'Admin token required' }, 401);
+        const now = Date.now(), days = Math.min(90, Math.max(1, parseInt(url.searchParams.get('days') || '30', 10) || 30));
+        const from = dayStart(now) - (days - 1) * 864e5, today = dayStart(now);
+        const one = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).first()) || {};
+        const all = async (sql, ...a) => ((await env.DB.prepare(sql).bind(...a).all()).results || []);
+        const uniq = "COUNT(DISTINCT CASE WHEN vid IS NOT NULL AND vid <> '' THEN vid ELSE ip END)";
+        const t = await one(`SELECT COUNT(*) AS v, ${uniq} AS u FROM visits WHERE at >= ?`, today);
+        const w = await one(`SELECT COUNT(*) AS v, ${uniq} AS u FROM visits WHERE at >= ?`, today - 6 * 864e5);
+        const p = await one(`SELECT COUNT(*) AS v, ${uniq} AS u FROM visits WHERE at >= ?`, from);
+        const series = await all(`SELECT (at + ${EAT}) / 86400000 AS d, COUNT(*) AS v, ${uniq} AS u FROM visits WHERE at >= ? GROUP BY d ORDER BY d`, from);
+        const top = (col) => all(`SELECT ${col} AS k, COUNT(*) AS n FROM visits WHERE at >= ? AND ${col} IS NOT NULL AND ${col} <> '' GROUP BY ${col} ORDER BY n DESC LIMIT 8`, from);
+        const [pages, countries, cities, devices, browsers, oses, refs] = await Promise.all([top('path'), top('country'), top('city'), top('device'), top('browser'), top('os'), top('ref')]);
+        const clients = await all('SELECT email, MAX(name) AS name, COUNT(*) AS n, MAX(at) AS last FROM visits WHERE at >= ? AND email IS NOT NULL AND email <> \'\' GROUP BY email ORDER BY last DESC LIMIT 50', from);
+        const recent = await all('SELECT id, at, path, ref, country, city, region, device, browser, os, lang, screen, kind, name, email, vid FROM visits WHERE at >= ? ORDER BY at DESC LIMIT 300', from);
+        return json({ now, days, from, today: { visits: t.v || 0, unique: t.u || 0 }, week: { visits: w.v || 0, unique: w.u || 0 }, period: { visits: p.v || 0, unique: p.u || 0 },
+          series: series.map((r) => ({ day: r.d * 864e5 - EAT, visits: r.v, unique: r.u })), pages, countries, cities, devices, browsers, oses, refs, clients, recent });
       }
 
       // ── Record-level saves for orders / clients / inquiries ──────────────
@@ -437,11 +573,18 @@ export default {
         if (key === 'pps_clients') await migratePasswords(env.DB);
         const row = await env.DB.prepare('SELECT key, json, updated_at FROM sync WHERE key = ?').bind(key).first();
         if (!row) return json({ error: 'Empty' }, 404);
+        // Staff (non-admin) sessions never receive other people's passwords.
+        if (key === 'pps_users' && access.role === 'staff') {
+          let l = []; try { l = JSON.parse(row.json); } catch (e) {}
+          return json({ key: row.key, json: JSON.stringify((Array.isArray(l) ? l : []).map(publicUser)), updatedAt: row.updated_at });
+        }
         return json({ key: row.key, json: row.json, updatedAt: row.updated_at });
       }
 
       if (request.method === 'PUT' || request.method === 'POST') {
         if (PUBLIC_KEYS.has(key) && !admin) return json({ error: 'Admin token required' }, 401);
+        // Only administrators may change employee accounts.
+        if (key === 'pps_users' && access.role !== 'admin') return json({ error: 'Only an administrator can change employee accounts' }, 403);
         let body;
         try { body = await request.json(); } catch (e) { return json({ error: 'Bad JSON' }, 400); }
         if (typeof body.json !== 'string') return json({ error: 'json must be a string' }, 400);
@@ -456,11 +599,28 @@ export default {
             merged = mj !== body.json; value = mj;
           }
         }
+        // Employee list safety net: never lose the main admin account, and never
+        // blank or replace a password with a placeholder sent by a device that
+        // only had a partial copy.
+        if (key === 'pps_users') {
+          let inc = null; try { inc = JSON.parse(value); } catch (e) {}
+          if (!Array.isArray(inc)) return json({ error: 'Bad list' }, 400);
+          const cur = await readUsers(env.DB, true), byId = {}; cur.forEach((u) => { if (u && u.id) byId[u.id] = u; });
+          inc = inc.filter((u) => u && u.id).map((u) => {
+            const old = byId[u.id];
+            if (old && (!u.password || /^seed_/.test(String(u.password)))) return { ...u, password: old.password };
+            return u;
+          }).filter((u) => u.password && !/^seed_/.test(String(u.password)));
+          if (byId.u_admin && !inc.some((u) => u.id === 'u_admin')) inc.unshift(byId.u_admin);
+          if (!inc.some((u) => u.role === 'admin' && u.isActive !== false)) return json({ error: 'At least one active administrator is required' }, 400);
+          value = JSON.stringify(inc); merged = true;
+        }
         if (value.length > 1900000) return json({ error: 'Too large for database' }, 413);
         const now = Date.now();
         await env.DB.prepare('INSERT INTO sync (key, json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at')
           .bind(key, value, now).run();
         if (key === 'pps_clients') { await migratePasswords(env.DB); merged = true; }
+        if (key === 'pps_users') usersCache = { at: 0, list: null };
         return json({ key, updatedAt: now, merged });
       }
       return json({ error: 'Method not allowed' }, 405);
