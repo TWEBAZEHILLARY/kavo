@@ -78,9 +78,15 @@
   // are demo-only — production would hash + verify server-side.
   function seedUsers() {
     if (readUsers()) return;
+    // On the live site the employee list comes from the server (cloud sync).
+    // Seeding a local copy there could overwrite the real accounts, so only
+    // seed when the console is opened as a local file for testing.
+    if (location.protocol !== 'file:') return;
     const admin = {
       id: 'u_admin', firstName: 'Hillary', lastName: 'Twebaze', username: 'admin',
-      password: 'Abubakar@00#', email: ADMIN_EMAIL, jobTitle: 'Administrator',
+      // No usable password in the public code: on a brand-new device the admin
+      // signs in through the server (/api/staff/login) with the real password.
+      password: 'seed_' + Math.random().toString(36).slice(2) + Date.now().toString(36), email: ADMIN_EMAIL, jobTitle: 'Administrator',
       role: 'admin', signature: 'Hillary Twebaze', permissions: MODULES.slice(), isActive: true,
     };
     // No demo accounts — only the hardcoded super-admin is seeded.
@@ -93,6 +99,9 @@
     let list = readUsers() || [];
     const emit = () => { list = list.slice(); subs.forEach((f) => f(list)); };
     const persist = () => writeUsers(list);
+    // Keep the in-memory list in step with the server copy (cloud sync), so a
+    // save never writes back an out-of-date employee list.
+    window.addEventListener('pps-sync', (e) => { if (e.detail && e.detail.key === USERS_KEY) { list = readUsers() || []; emit(); } });
     const uid = () => 'u_' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
     return {
       all: () => list,
@@ -173,7 +182,13 @@
         return { ok: true };
       },
       establish: (user, remember) => { session = sessionFromUser(user); writeStore(session, remember); emit(); },
-      logout: () => { session = null; clearStores(); emit(); },
+      logout: () => {
+        try {
+          const t = localStorage.getItem('pps_staff_token');
+          if (t) { fetch('/api/staff/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': t }, keepalive: true }).catch(() => {}); localStorage.removeItem('pps_staff_token'); }
+        } catch (e) {}
+        session = null; clearStores(); emit();
+      },
       can: (module) => !!session && (session.role === 'admin' || (session.permissions || []).includes(module)),
       touch: () => {
         if (!session) return;
@@ -183,6 +198,12 @@
       expiresAt: () => (session ? session.expires : 0),
     };
   })();
+
+  window.addEventListener('pps-staff-expired', () => {
+    if (!AuthStore.current()) return;
+    AuthStore.logout();
+    try { ToastStore.push('Your session has ended. Please sign in again.', { title: 'Signed out', icon: 'lock', tone: 'warn' }); } catch (e) {}
+  });
 
   function useAuth() {
     const [s, set] = React.useState(AuthStore.current());
@@ -369,24 +390,50 @@
       setBusy(true);
       setTimeout(() => {
         AuthStore.establish(user, remember);
+        setTimeout(() => { try { if (window.PPS_PING) window.PPS_PING(); } catch (e) {} }, 600);
         const first = user.firstName || user.username;
         ToastStore.push(`Signed in as ${user.firstName ? (user.firstName + ' ' + user.lastName).trim() : user.username}.`, { title: `Welcome back, ${first}!`, icon: 'shield', tone: 'ok' });
       }, 380);
     };
 
+    const fail = (msg) => {
+      setBusy(false); setError(msg);
+      ToastStore.push(msg, { title: 'Sign-in failed', icon: 'lock', tone: 'error' });
+      setPassword('');
+    };
+    // Sign in through the server first, so employees can log in on ANY device
+    // and their device syncs without the master admin password. If the server
+    // can't be reached, fall back to the accounts saved on this device.
+    const localSignIn = (note) => {
+      const res = AuthStore.login(username, password);
+      if (!res.ok) return fail(/incorrect/i.test(res.error) ? 'Invalid username or password. Please try again.' : res.error);
+      if (note) ToastStore.push(note, { title: 'Offline sign-in', icon: 'lock', tone: 'warn' });
+      finish(res.user);
+    };
     const submit = (e) => {
       if (e) e.preventDefault();
       setError('');
       if (!username.trim() || !password) { setError('Enter your username and password.'); return; }
-      const res = AuthStore.login(username, password);
-      if (!res.ok) {
-        const msg = /incorrect/i.test(res.error) ? 'Invalid username or password. Please try again.' : res.error;
-        setError(msg);
-        ToastStore.push(msg, { title: 'Sign-in failed', icon: 'lock', tone: 'error' });
-        setPassword('');
-        return;
-      }
-      finish(res.user);
+      if (location.protocol === 'file:') return localSignIn();
+      setBusy(true);
+      fetch('/api/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: username.trim(), password, remember }) })
+        .then((r) => r.json().catch(() => ({})).then((d) => ({ status: r.status, d })))
+        .then(({ status, d }) => {
+          if (d && d.ok && d.token && d.user) {
+            try { localStorage.setItem('pps_staff_token', d.token); } catch (err) {}
+            return finish(d.user);
+          }
+          if (d && d.code === 'suspended') return fail('This account has been suspended. Contact the administrator.');
+          if (d && d.code === 'locked') return fail(`Too many wrong attempts. Try again in ${d.retryIn || 15} minutes.`);
+          if (status === 401) {
+            // Wrong on the server: still allow an account that only exists on this device.
+            const res = AuthStore.login(username, password);
+            if (res.ok) { ToastStore.push('Signed in on this device only — this account is not saved online yet, so its changes will not sync.', { title: 'Not synced', icon: 'lock', tone: 'warn' }); return finish(res.user); }
+            return fail(d.left != null && d.left <= 2 ? `Invalid username or password. ${d.left} attempt${d.left === 1 ? '' : 's'} left.` : 'Invalid username or password. Please try again.');
+          }
+          localSignIn('Could not reach the server, signed in with the account saved on this device.');
+        })
+        .catch(() => localSignIn('Could not reach the server, signed in with the account saved on this device.'));
     };
 
     const focusRing = (e) => { e.target.style.borderColor = T.blue; e.target.style.boxShadow = `0 0 0 3px ${T.blue}22`; };
