@@ -402,8 +402,14 @@
               return (
                 <Row key={p.id} i={i}>
                   <Td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <Thumb p={p} size={44} />
+                    {/* Double-click the photo or name to open this product's edit window. */}
+                    <div onDoubleClick={() => setEditing(p)} title="Double-click to edit"
+                      style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ borderRadius: 10, transition: 'box-shadow .15s' }}
+                        onMouseEnter={(e) => { e.currentTarget.style.boxShadow = `0 0 0 2px ${T.blue}`; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; }}>
+                        <Thumb p={p} size={44} />
+                      </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink, display: 'flex', alignItems: 'center', gap: 7 }}>
                           <span style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
