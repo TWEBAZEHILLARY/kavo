@@ -193,6 +193,7 @@ async function ensureTable(db) {
   await db.prepare('CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, path TEXT, ref TEXT, country TEXT, city TEXT, device TEXT, ip TEXT)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, client_id TEXT, hash TEXT, salt TEXT, provider TEXT, created_at INTEGER NOT NULL, last_login INTEGER, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0)').run();
   // v26: staff sessions, live presence, richer visit records
+  await db.prepare('CREATE TABLE IF NOT EXISTS client_sessions (token TEXT PRIMARY KEY, email TEXT NOT NULL, client_id TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS staff_sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ip TEXT, device TEXT)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS staff_logins (username TEXT PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS staff_seen (user_id TEXT PRIMARY KEY, name TEXT, last_at INTEGER, last_login INTEGER, city TEXT, country TEXT, device TEXT, browser TEXT, path TEXT)').run();
@@ -219,6 +220,55 @@ async function hashPw(pw, saltB64) {
 }
 const normEmail = (e) => String(e || '').trim().toLowerCase();
 const publicClient = (c) => { if (!c) return c; const o = { ...c }; delete o.password; return o; };
+
+// ── Customer sessions (v27) ───────────────────────────────────────────────
+// Customer lists (clients, orders, inquiries) are private. A signed-in
+// customer gets a cl_ token from /api/auth/* and can read ONLY their own
+// records; visitors without a token get empty lists. Staff/admin see all.
+const CLIENT_TTL = 60 * 24 * 3600 * 1000;
+async function issueClientToken(db, email, clientId) {
+  const token = 'cl_' + newToken().slice(3), now = Date.now();
+  await db.prepare('INSERT INTO client_sessions (token, email, client_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').bind(token, normEmail(email), clientId || null, now, now + CLIENT_TTL).run();
+  await db.prepare('DELETE FROM client_sessions WHERE expires_at < ?').bind(now).run();
+  return token;
+}
+async function clientOf(req, env) {
+  const t = String(req.headers.get('x-client-token') || '');
+  if (!/^cl_[A-Za-z0-9_-]{20,}$/.test(t)) return null;
+  const row = await env.DB.prepare('SELECT * FROM client_sessions WHERE token = ?').bind(t).first();
+  if (!row || row.expires_at < Date.now()) return null;
+  return { token: t, email: row.email, clientId: row.client_id };
+}
+function ownRecords(key, list, who) {
+  if (!who || !who.email) return [];
+  const e = who.email;
+  if (key === 'pps_clients') return list.filter((c) => c && normEmail(c.email) === e).map(publicClient);
+  if (key === 'pps_orders') return list.filter((o) => o && normEmail(o.customerEmail || o.email) === e);
+  if (key === 'pps_inquiries') return list.filter((q) => q && normEmail(q.email) === e);
+  return [];
+}
+// Social sign-in must prove the email with a Firebase ID token (RS256 JWT).
+let jwkCache = { at: 0, keys: null };
+const b64uBytes = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+async function verifyFirebase(idToken, projectId) {
+  try {
+    const [h, p, sig] = String(idToken || '').split('.');
+    if (!h || !p || !sig) return null;
+    const head = JSON.parse(new TextDecoder().decode(b64uBytes(h))), pay = JSON.parse(new TextDecoder().decode(b64uBytes(p)));
+    const now = Math.floor(Date.now() / 1000);
+    if (head.alg !== 'RS256' || pay.aud !== projectId || pay.iss !== 'https://securetoken.google.com/' + projectId || !(pay.exp > now) || !(pay.iat <= now + 300) || !pay.sub) return null;
+    if (!jwkCache.keys || Date.now() - jwkCache.at > 3600000) {
+      const r = await fetch('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com');
+      jwkCache = { at: Date.now(), keys: (await r.json()).keys || [] };
+    }
+    const jwk = jwkCache.keys.find((k) => k.kid === head.kid);
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64uBytes(sig), new TextEncoder().encode(h + '.' + p));
+    if (!ok || !pay.email || pay.email_verified === false) return null;
+    return { email: normEmail(pay.email) };
+  } catch (e) { return null; }
+}
 async function casList(db, key, fn) {
   for (let attempt = 0; attempt < 8; attempt++) {
     const row = await db.prepare('SELECT json, updated_at FROM sync WHERE key = ?').bind(key).first();
@@ -300,7 +350,7 @@ async function handleAuth(path, request, env) {
     });
     if (!client) return json({ code: 'exists' }, 409);
     await db.prepare('UPDATE accounts SET client_id = ? WHERE email = ?').bind(client.id, email).run();
-    return json({ client: publicClient(client) });
+    return json({ client: publicClient(client), token: await issueClientToken(db, email, client.id) });
   }
 
   if (path === 'login') {
@@ -328,15 +378,18 @@ async function handleAuth(path, request, env) {
     }
     await db.prepare('UPDATE accounts SET fails = 0, locked_until = 0, last_login = ? WHERE email = ?').bind(now, email).run();
     const c = await touchLogin(db, email);
-    return json({ client: publicClient(c || client) });
+    return json({ client: publicClient(c || client), token: await issueClientToken(db, email, (c || client).id) });
   }
 
   if (path === 'social') {
-    const email = normEmail(b.email);
-    if (!email) return json({ code: 'bad_email' }, 400);
+    if (!env.FIREBASE_PROJECT_ID) return json({ code: 'social_disabled' }, 403);
+    const proof = await verifyFirebase(b.idToken, env.FIREBASE_PROJECT_ID);
+    const email = proof && proof.email;
+    if (!email) return json({ code: 'verify_failed' }, 401);
+    b.email = email;
     const list = await readClients(db);
     const existing = list.find((c) => c && normEmail(c.email) === email);
-    if (existing) { const c = await touchLogin(db, email); return json({ client: publicClient(c || existing) }); }
+    if (existing) { const c = await touchLogin(db, email); return json({ client: publicClient(c || existing), token: await issueClientToken(db, email, (c || existing).id) }); }
     if (b.mode === 'login') return json({ code: 'no_account' }, 404);
     const provider = String(b.provider || 'Social').slice(0, 30);
     const client = await casList(db, 'pps_clients', (l) => {
@@ -344,7 +397,13 @@ async function handleAuth(path, request, env) {
       const c = newClient(l, b, provider); return { list: [c].concat(l), out: c };
     });
     await ensureAccount(db, email, null, client.id, provider);
-    return json({ client: publicClient(client) });
+    return json({ client: publicClient(client), token: await issueClientToken(db, email, client.id) });
+  }
+
+  if (path === 'logout') {
+    const t = String(request.headers.get('x-client-token') || '');
+    if (/^cl_/.test(t)) await db.prepare('DELETE FROM client_sessions WHERE token = ?').bind(t).run();
+    return json({ ok: true });
   }
 
   if (path === 'exists') {
@@ -362,7 +421,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v26', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v27', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -492,7 +551,7 @@ export default {
       // Each device sends only the records it added or changed (and, for the
       // admin, the ones it deleted). The server applies them to the live list
       // atomically, so no device can ever overwrite another device's records.
-      const am = url.pathname.match(/^\/api\/auth\/(signup|login|social|exists)$/);
+      const am = url.pathname.match(/^\/api\/auth\/(signup|login|social|exists|logout)$/);
       if (am) {
         if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
         return await handleAuth(am[1], request, env);
@@ -573,6 +632,12 @@ export default {
         if (key === 'pps_clients') await migratePasswords(env.DB);
         const row = await env.DB.prepare('SELECT key, json, updated_at FROM sync WHERE key = ?').bind(key).first();
         if (!row) return json({ error: 'Empty' }, 404);
+        // v27: customers only ever receive their own records; visitors get none.
+        if (CUSTOMER_KEYS.has(key) && !admin) {
+          let l = []; try { l = JSON.parse(row.json); } catch (e) {}
+          const who = await clientOf(request, env);
+          return json({ key: row.key, json: JSON.stringify(ownRecords(key, Array.isArray(l) ? l : [], who)), updatedAt: row.updated_at });
+        }
         // Staff (non-admin) sessions never receive other people's passwords.
         if (key === 'pps_users' && access.role === 'staff') {
           let l = []; try { l = JSON.parse(row.json); } catch (e) {}
