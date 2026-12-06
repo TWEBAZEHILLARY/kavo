@@ -33,6 +33,29 @@ const PRIVATE_KEYS = new Set([
 const ALL_KEYS = new Set([...PUBLIC_KEYS, ...CUSTOMER_KEYS, ...PRIVATE_KEYS]);
 const MAX_BYTES = 4 * 1024 * 1024;
 const IMG_MAX = 1500000;
+// v28: product / coming-soon photos are stored once in the imgs table and the
+// catalogue keeps only short /api/img/<id> links, so the catalogue never hits
+// the database's ~2 MB-per-value limit again.
+const IMG_KEYS = new Set(['pps_products', 'pps_coming_soon']);
+async function shaHex(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join(''); }
+async function externalizeImages(db, value) {
+  let data; try { data = JSON.parse(value); } catch (e) { return value; }
+  let n = 0;
+  const walk = async (v) => {
+    if (typeof v === 'string') {
+      const m = v.length > 200 && v.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+      if (!m || m[2].length > IMG_MAX) return v;
+      const id = 'pi' + await shaHex(m[2]);
+      await db.prepare('INSERT INTO imgs (id, mime, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING').bind(id, m[1], m[2], Date.now()).run();
+      n++; return '/api/img/' + id;
+    }
+    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = await walk(v[i]); return v; }
+    if (v && typeof v === 'object') { for (const k of Object.keys(v)) v[k] = await walk(v[k]); return v; }
+    return v;
+  };
+  data = await walk(data);
+  return n ? JSON.stringify(data) : value;
+}
 
 const SEC_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -421,7 +444,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v27', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v28', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -680,6 +703,7 @@ export default {
           if (!inc.some((u) => u.role === 'admin' && u.isActive !== false)) return json({ error: 'At least one active administrator is required' }, 400);
           value = JSON.stringify(inc); merged = true;
         }
+        if (IMG_KEYS.has(key)) { const slim = await externalizeImages(env.DB, value); if (slim !== value) { value = slim; merged = true; } }
         if (value.length > 1900000) return json({ error: 'Too large for database' }, 413);
         const now = Date.now();
         await env.DB.prepare('INSERT INTO sync (key, json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at')
