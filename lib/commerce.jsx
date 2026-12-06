@@ -151,7 +151,12 @@
   const authApi = (path, body) => {
     if (location.protocol === 'file:') return Promise.resolve(null);
     return fetch('/api/auth/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then((r) => r.json().then((d) => (d && (d.client || d.code || d.exists != null) ? { status: r.status, data: d } : null), () => null))
+      .then((r) => r.json().then((d) => {
+        // v27: keep the customer's private session token (lets this device read
+        // only its own orders / inquiries / profile from the server).
+        if (d && d.token) { try { localStorage.setItem('pps_client_token', d.token); window.dispatchEvent(new Event('pps-client-auth')); } catch (e) {} }
+        return d && (d.client || d.code || d.exists != null) ? { status: r.status, data: d } : null;
+      }, () => null))
       .catch(() => ({ offline: true }));
   };
 
@@ -182,7 +187,16 @@
       get: () => user,
       isLoggedIn: () => !!(user && user.isLoggedIn),
       login: (u) => { user = { ...u, isLoggedIn: true }; emit(); },
-      logout: () => { user = null; emit(); },
+      logout: () => {
+        user = null;
+        try {
+          const t = localStorage.getItem('pps_client_token');
+          if (t) fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'x-client-token': t }, body: '{}' }).catch(() => {});
+          localStorage.removeItem('pps_client_token');
+          window.dispatchEvent(new Event('pps-client-auth'));
+        } catch (e) {}
+        emit();
+      },
       sub: (f) => { subs.add(f); return () => subs.delete(f); },
     };
   })();
@@ -838,11 +852,18 @@
       const parts = name ? name.split(/\s+/) : [];
       const email = u.email || '';
       if (!u.__local) {
-        authApi('social', { email, firstName: parts[0] || '', lastName: parts.slice(1).join(' '), provider: label, mode: tab }).then((res) => {
+        let idTok = Promise.resolve('');
+        try { const cu = window.firebase && window.firebase.auth && window.firebase.auth().currentUser; if (cu) idTok = cu.getIdToken(); } catch (e) {}
+        idTok.catch(() => '').then((idToken) => authApi('social', { email, idToken, firstName: parts[0] || '', lastName: parts.slice(1).join(' '), provider: label, mode: tab })).then((res) => {
           if (!res) { finishSocial({ ...u, __local: true }, label); return; }
           if (res.offline) { ToastStore.push("Can't connect right now. Check your internet and try again.", { title: 'No connection', icon: 'user', tone: 'error' }); return; }
           const d = res.data || {};
           if (d.client) { ClientStore.put(d.client); finishSocial({ ...u, __local: true }, label); return; }
+          if (d.code === 'social_disabled' || d.code === 'verify_failed') {
+            ToastStore.push('Social sign-in is not available right now. Please sign in with your email and password.', { title: 'Use email sign-in', icon: 'user', tone: 'warn' });
+            try { if (window.firebase && window.firebase.auth) window.firebase.auth().signOut(); } catch (e) {}
+            return;
+          }
           if (d.code === 'no_account') {
             ToastStore.push('No account found. Please sign up first with this email or use a different method.', { title: 'No account', icon: 'user', tone: 'error' });
             try { if (window.firebase && window.firebase.auth) window.firebase.auth().signOut(); } catch (e) {}
