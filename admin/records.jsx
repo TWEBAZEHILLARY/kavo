@@ -477,8 +477,10 @@
       const ok = DataStore.replyInquiry(q.id, { id: A_uid('m_'), from: 'admin', text: reply.trim(), at: new Date().toISOString(), attachments: files, readByClient: false });
       if (!ok) { ToastStore.push('Storage is full. Try a smaller attachment.', { title: 'Reply not sent', icon: 'doc', tone: 'error' }); return; }
       setReply(''); setFiles([]);
-      ToastStore.push(`Reply sent to ${q.clientName}. They'll see it under Account → My Inquiries on the website.`, { title: 'Reply sent', icon: 'check', tone: 'ok' });
+      ToastStore.push(`Reply sent to ${q.clientName}. They'll see it under the Messages icon on the website.`, { title: 'Reply sent', icon: 'check', tone: 'ok' });
     };
+    const waDigits = String(q.phone || '').replace(/\D/g, '').replace(/^0(?=7)/, '256');
+    const waLink = waDigits.length >= 10 ? 'https://wa.me/' + waDigits + '?text=' + encodeURIComponent('Hello ' + String(q.clientName || '').split(' ')[0] + ', this is KAVO Grid about your inquiry ' + q.id + '. ') : '';
     const resolve = () => { DataStore.setInquiryStatus(q.id, 'Resolved'); onClose(); ToastStore.push(`${q.id} marked resolved.`, { title: 'Inquiry resolved', icon: 'check', tone: 'ok' }); };
     const Bubble = ({ admin, who, when, text, atts }) => (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: admin ? 'flex-end' : 'flex-start', gap: 5 }}>
@@ -496,7 +498,15 @@
         </React.Fragment>}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
           <Avatar name={q.clientName} /><div><div style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>{q.clientName}</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub }}>{q.email}{q.phone ? ' · ' + q.phone : ''}</div></div>
-          <div style={{ flex: 1 }} /><Pill status={q.status} />
+          <div style={{ flex: 1 }} />
+          {waLink && <a href={waLink} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 800, color: '#128C4A', background: '#E6F6EC', padding: '6px 11px', borderRadius: 999, textDecoration: 'none' }}>WhatsApp</a>}
+          <Pill status={q.status} />
+        </div>
+        {/* v33: where the client reads our replies */}
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: q.gh ? T.amberInk : T.sub, background: q.gh ? '#FFF6E0' : T.surface, border: `1px solid ${q.gh ? '#F2D79B' : T.line}`, borderRadius: 10, padding: '8px 12px', marginBottom: 14, lineHeight: 1.45 }}>
+          {q.gh
+            ? 'Sent without signing in. Your reply shows in the Messages icon on the browser they used. If they don\'t answer within a day, also reach them by email or WhatsApp.'
+            : 'Your reply shows in the Messages icon on kavogrid.org when they sign in with ' + (q.email || 'their email') + '.'}
         </div>
         <div ref={scrollRef} style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: 14, marginBottom: 18, maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Bubble who={q.clientName} when={A_fmtDate(q.date)} text={body} atts={firstAtts} />
