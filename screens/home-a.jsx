@@ -53,11 +53,13 @@
               {p.was && <div style={{ fontSize: 12, color: T.sub, textDecoration: 'line-through', marginTop: 1 }}>
                 <AnimatedPrice ugx={p.was} style={{ fontSize: 12 }} /></div>}
             </div>
+            {p.priceOnRequest ? <button onClick={(e) => { e.stopPropagation(); ModalStore.open('inquiry', { service: `${p.name}${p.sku ? ' (SKU ' + p.sku + ')' : ''}` }); }} title="Get price"
+              style={{ height: 40, padding: '0 14px', borderRadius: 11, border: 'none', background: T.amber, color: T.amberInk, fontWeight: 800, fontSize: 13, cursor: 'pointer', fontFamily: F, whiteSpace: 'nowrap' }}>Get price</button> :
             <button onClick={(e) => { e.stopPropagation(); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); }}
               title={inCart ? 'In cart' : 'Add to cart'}
               style={{ width: 40, height: 40, borderRadius: 11, border: 'none', background: inCart ? '#E5F4EC' : T.blue, color: inCart ? T.green : '#fff',
               display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: inCart ? 'none' : '0 4px 12px rgba(20,87,230,.32)' }}>
-              <Icon name={inCart ? 'check' : 'cart'} size={19} stroke={inCart ? 2.4 : 2} /></button>
+              <Icon name={inCart ? 'check' : 'cart'} size={19} stroke={inCart ? 2.4 : 2} /></button>}
           </div>
         </div>
       </div>
