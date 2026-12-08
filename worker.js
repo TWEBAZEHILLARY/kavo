@@ -37,6 +37,43 @@ const IMG_MAX = 1500000;
 // catalogue keeps only short /api/img/<id> links, so the catalogue never hits
 // the database's ~2 MB-per-value limit again.
 const IMG_KEYS = new Set(['pps_products', 'pps_coming_soon']);
+// v29: an order placed from the website is re-priced here from the live
+// catalogue, so a customer can never change prices, totals or payment status
+// in their browser. Imported / made-to-order items cannot be paid on delivery.
+async function repriceOrders(db, list) {
+  if (!Array.isArray(list)) return list;
+  const row = await db.prepare('SELECT json FROM sync WHERE key = ?').bind('pps_products').first();
+  let prods = []; try { prods = JSON.parse(row ? row.json : '[]'); } catch (e) {}
+  const byId = new Map((Array.isArray(prods) ? prods : []).map((p) => [String(p && p.id), p]));
+  return list.map((o) => {
+    if (!o || typeof o !== 'object' || !Array.isArray(o.items)) return o;
+    let special = false;
+    const items = o.items.map((it) => {
+      const p = byId.get(String(it && (it.productId || it.id)));
+      const qty = Math.max(1, Math.min(100000, Math.floor(Number(it && it.qty) || 1)));
+      if (!p) return { ...it, qty, price: 0, import_fee: 0, notInCatalogue: true };
+      if (p.imported === true || p.featured === true) special = true;
+      return { ...it, qty, name: p.name, sku: p.sku || '', price: Number(p.salePrice || p.regularPrice) || 0,
+        import_fee: p.imported === true ? (Number(p.import_fee) || 0) : 0, imported: p.imported === true, home_bested: p.home_bested === true };
+    });
+    const subtotal = items.reduce((s, it) => s + it.price * it.qty, 0);
+    const importFees = items.reduce((s, it) => s + (it.import_fee || 0) * it.qty, 0);
+    const pickup = o.paymentTerms === 'Pay in Store';
+    const delivery = pickup ? 0 : Math.max(0, Math.min(200000, Number(o.deliveryFee != null ? o.deliveryFee : o.transportFee) || 0));
+    const total = subtotal + importFees + delivery;
+    let terms = ['On Delivery', 'Pay in Store', 'Advance Payment'].includes(o.paymentTerms) ? o.paymentTerms : 'Advance Payment';
+    if (special && terms === 'On Delivery') terms = 'Advance Payment';
+    const later = terms !== 'Advance Payment';
+    const out = { ...o, items, total, importFees, transportFee: delivery, deliveryFee: delivery,
+      totals: { ...(o.totals || {}), subtotal, importFees, deliveryFee: delivery, grandTotal: total },
+      paymentTerms: terms, payOnDelivery: later, payInStore: terms === 'Pay in Store', awaitingArrival: terms === 'On Delivery',
+      amountDueNow: later ? 0 : total, balanceDue: later ? total : 0, status: 'Pending',
+      paymentStatus: terms === 'On Delivery' ? 'Payable on delivery' : terms === 'Pay in Store' ? 'Payable at our store' : 'Awaiting payment',
+      source: 'storefront' };
+    delete out.paymentVerifiedAt; delete out.paymentVerifiedBy;
+    return out;
+  });
+}
 async function shaHex(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join(''); }
 async function externalizeImages(db, value) {
   let data; try { data = JSON.parse(value); } catch (e) { return value; }
@@ -444,7 +481,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v28', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v29', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -574,7 +611,7 @@ export default {
       // Each device sends only the records it added or changed (and, for the
       // admin, the ones it deleted). The server applies them to the live list
       // atomically, so no device can ever overwrite another device's records.
-      const am = url.pathname.match(/^\/api\/auth\/(signup|login|social|exists|logout)$/);
+      const am = url.pathname.match(/^\/api\/auth\/(signup|login|social|logout)$/);
       if (am) {
         if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
         return await handleAuth(am[1], request, env);
@@ -586,7 +623,8 @@ export default {
         if (!CUSTOMER_KEYS.has(key)) return json({ error: 'Unknown key' }, 404);
         if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
         let body; try { body = await request.json(); } catch (e) { return json({ error: 'Bad JSON' }, 400); }
-        const ups = Array.isArray(body.upserts) ? body.upserts : [];
+        let ups = Array.isArray(body.upserts) ? body.upserts : [];
+        if (key === 'pps_orders' && !admin) ups = await repriceOrders(env.DB, ups);
         const dels = admin && Array.isArray(body.deletes) ? body.deletes.map(String) : [];
         if (key === 'pps_clients') {
           for (let i = 0; i < ups.length; i++) {
@@ -682,7 +720,9 @@ export default {
           const row = await env.DB.prepare('SELECT json, updated_at FROM sync WHERE key = ?').bind(key).first();
           const stale = admin && row && body.base != null && Number(body.base) !== row.updated_at;
           if (row && (!admin || stale)) {
-            const mj = mergeList(key, row.json, body.json, admin ? 'admin' : 'customer');
+            let incoming = body.json;
+            if (key === 'pps_orders' && !admin) { try { incoming = JSON.stringify(await repriceOrders(env.DB, JSON.parse(body.json))); } catch (e) { return json({ error: 'Bad list' }, 400); } }
+            const mj = mergeList(key, row.json, incoming, admin ? 'admin' : 'customer');
             if (mj == null) return json({ error: 'Bad list' }, 400);
             merged = mj !== body.json; value = mj;
           }
