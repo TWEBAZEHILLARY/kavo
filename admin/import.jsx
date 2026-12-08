@@ -15,10 +15,10 @@
     { key: 'salePrice', head: 'Sale Price (UGX)', width: 17, note: 'Optional. Leave blank if not on offer.' },
     { key: 'description', head: 'Description', width: 40, note: 'Short marketing description.' },
     { key: 'specs', head: 'Specifications', width: 40, note: 'One "Key: Value" per line, or separated by " | ".' },
-    { key: 'image', head: 'Image URL', width: 34, note: 'Direct link to a product photo (https://…).' },
+    { key: 'image', head: 'Image URL', width: 34, note: 'A link to the product photo (https://…), or the photo itself as sent by Claude.' },
     { key: 'tags', head: 'Tags', width: 26, note: 'Comma separated, e.g. "Flash Deals, New Arrival".' },
     { key: 'home_bested', head: 'Home Bested (Yes/No)', width: 19, note: 'Yes = locally available.' },
-    { key: 'imported', head: 'Imported (Yes/No)', width: 17, note: 'Yes = charges a per-unit importation fee.' },
+    { key: 'imported', head: 'Imported (Yes/No)', width: 17, note: 'Blank = Yes (bulk uploads are imported goods). Fee only if an Importation Fee is given.' },
     { key: 'import_fee', head: 'Importation Fee (UGX)', width: 20, note: 'Per unit. Only used when Imported = Yes.' },
     { key: 'payment_terms', head: 'Payment Terms', width: 20, note: 'On Delivery · Advance Payment · Deposit Payment. Blank = Advance Payment.' },
     { key: 'deposit_pct', head: 'Deposit %', width: 11, note: '1–100. Only used when Payment Terms = Deposit Payment.' },
@@ -43,6 +43,22 @@
   const num = (v) => { if (v == null || v === '') return null; const n = Number(String(v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; };
   const txt = (v) => String(v == null ? '' : v).trim();
 
+  // v31: when the file's category is blank or unknown, work it out from the product itself.
+  const CAT_RULES = [
+    ['Solar & Energy', /\b(solar|pv|photovoltaic|inverter|lithium|lifepo4|battery|batteries|mppt|charge controller|power bank|generator|ups)\b/],
+    ['Lighting', /\b(light|lights|lighting|lamp|led|bulb|tube|flood ?light|downlight|panel light|street ?light|high ?bay|batten|bulkhead|chandelier|pendant|spotlight|track light|luminaire|curtain light)\b/],
+    ['Circuit Protection', /\b(mcb|mccb|rccb|rcbo|rcd|elcb|acb|breaker|isolator|disconnector|fuse|surge|spd|earth leakage|vigi|changeover|overload|protection relay)\b/],
+    ['Control Gear', /\b(contactor|relay|timer|push ?button|pilot light|indicator|selector|limit switch|contact block|thermostat|controller|plc|counter|float switch|phase failure|tesys)\b/],
+    ['Motors & Drives', /\b(motor|vfd|variable speed|drive|soft ?starter|starter|pump|gearbox|altivar)\b/],
+    ['Cables & Wiring', /\b(cable|wire|wiring|conductor|lug|ferrule|gland|conduit|trunking|cable tie|busbar)\b/],
+    ['Enclosures', /\b(enclosure|distribution board|db box|consumer unit|panel box|cabinet|junction box|meter box|prisma|pragma)\b/],
+    ['Wiring Devices', /\b(socket|switch|plug|outlet|extension|adaptor|adapter|dimmer|usb outlet)\b/],
+  ];
+  function guessCategory(...texts) {
+    const s = texts.map((t) => String(t || '').toLowerCase()).join(' ');
+    for (const [cat, re] of CAT_RULES) if (A_CATEGORIES.includes(cat) && re.test(s)) return cat;
+    return null;
+  }
   function matchCategory(v) {
     const n = norm(v); if (!n) return null;
     return A_CATEGORIES.find((c) => norm(c) === n) || A_CATEGORIES.find((c) => norm(c).includes(n) || n.includes(norm(c))) || null;
@@ -167,7 +183,7 @@
       const sale = num(o.salePrice);
       if (sale != null && reg != null && sale > reg) warns.push('Sale price is above the regular price');
       let cat = matchCategory(o.category);
-      if (!cat) { cat = A_CATEGORIES[0]; if (txt(o.category)) warns.push(`Unknown category “${txt(o.category)}” → ${cat}`); else warns.push(`Category blank → ${cat}`); }
+      if (!cat) { const g = guessCategory(o.name, o.description, o.specs); cat = g || 'Tech'; warns.push(`${txt(o.category) ? 'Unknown category “' + txt(o.category) + '”' : 'Category blank'} → ${cat}${g ? ' (from the product name)' : ''}`); }
       let terms = matchTerms(o.payment_terms);
       if (!terms) { warns.push(`Unknown payment terms “${txt(o.payment_terms)}” → Advance Payment`); terms = 'Advance Payment'; }
 
@@ -177,7 +193,8 @@
       if (skuKey) seen[skuKey] = true;
       const match = skuKey ? bySku[skuKey] : null;
 
-      const imported = yes(o.imported);
+      // v31: bulk uploads are imported goods unless the file says No.
+      const imported = String(o.imported == null ? '' : o.imported).trim() === '' ? true : yes(o.imported);
       const specs = txt(o.specs).replace(/\s*\|\s*/g, '\n');
       const tags = txt(o.tags).split(/[,;]/).map((t) => t.trim()).filter(Boolean);
 
@@ -228,7 +245,7 @@
 
     const commit = () => {
       if (!ok.length) return;
-      ok.forEach((r) => DataStore.saveProduct(r.prod));
+      if (DataStore.saveProducts) DataStore.saveProducts(ok.map((r) => r.prod)); else ok.forEach((r) => DataStore.saveProduct(r.prod));
       onClose();
       ToastStore.push(`${news} added${upd ? ` · ${upd} updated` : ''}${bad.length ? ` · ${bad.length} skipped` : ''} — live on the storefront.`, { title: 'Import complete', icon: 'check', tone: 'ok' });
     };

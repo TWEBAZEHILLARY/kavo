@@ -59,11 +59,11 @@
   };
   const uid = (pfx) => pfx + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
 
-  const CATEGORIES = ['Circuit Protection', 'Control Gear', 'Cables & Wiring', 'Motors & Drives', 'Enclosures', 'Lighting', 'Wiring Devices', 'Tech'];
+  const CATEGORIES = ['Circuit Protection', 'Control Gear', 'Cables & Wiring', 'Motors & Drives', 'Enclosures', 'Lighting', 'Wiring Devices', 'Solar & Energy', 'Tech'];
   const CAT_ICON = {
     'Circuit Protection': 'breaker', 'Control Gear': 'contactor', 'Cables & Wiring': 'cable',
     'Motors & Drives': 'motor', 'Enclosures': 'panel', 'Lighting': 'light',
-    'Wiring Devices': 'socket', 'Tech': 'sensor',
+    'Wiring Devices': 'socket', 'Solar & Energy': 'bolt', 'Tech': 'sensor',
   };
   const TAG_OPTIONS = ['Flash Deals', 'Popular this week', 'New Arrival', 'Best Seller', 'Clearance'];
   const ORDER_STATUSES = ['Pending', 'Packed', 'Shipped', 'In Transit', 'Out for Delivery', 'Delivered', 'Cancelled'];
@@ -339,6 +339,16 @@
         // Enforce the "max 8 featured" rule for the two capped tags. The list is
         // newest-first (new items are unshifted), so tagged items at higher indices
         // are the oldest; we strip the tag from those beyond the first 8.
+        enforceTagLimit('Flash Deals', 8);
+        enforceTagLimit('Popular this week', 8);
+        persist('products'); emit();
+      },
+      // v31: bulk import saves every row in ONE write (rows keep the file's order, newest on top).
+      saveProducts: (prods) => {
+        const list = state.products.slice();
+        const fresh = [];
+        prods.forEach((prod) => { const i = list.findIndex((x) => x.id === prod.id); if (i >= 0) list[i] = prod; else fresh.push(prod); });
+        state.products = fresh.concat(list);
         enforceTagLimit('Flash Deals', 8);
         enforceTagLimit('Popular this week', 8);
         persist('products'); emit();
