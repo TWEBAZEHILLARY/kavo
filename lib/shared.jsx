@@ -46,7 +46,11 @@ function fmtParts(ugx, code) {
 }
 
 // AnimatedPrice — tweens the numeric value when the global currency changes.
-function AnimatedPrice({ ugx, style, symStyle, weight }) {
+function AnimatedPrice(props) {
+  if (props.ugx == null) return <span style={{ whiteSpace: 'nowrap', fontWeight: 800, ...props.style, fontSize: Math.max(12, Math.round((parseFloat(props.style && props.style.fontSize) || 14) * 0.72)) }}>Price on request</span>;
+  return <AnimatedPriceNum {...props} />;
+}
+function AnimatedPriceNum({ ugx, style, symStyle, weight }) {
   const [code] = useCurrency();
   const [disp, setDisp] = React.useState(() => ugx * RATES[code]);
   const fromRef = React.useRef(ugx * RATES[code]);
@@ -204,14 +208,15 @@ function loadProducts() {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr) && arr.length) {
         return arr.map((p) => {
-          const ugx = p.salePrice || p.regularPrice || p.ugx;
+          // v30: no price set by the admin = price on request (quote / WhatsApp only).
+          const ugx = Number(p.salePrice || p.regularPrice || p.ugx) > 0 ? Number(p.salePrice || p.regularPrice || p.ugx) : null;
           const was = p.salePrice ? p.regularPrice : (p.was || null);
           const spec = p.spec || (p.specs || '').split('\n')
             .map((l) => l.split(':').slice(1).join(':').trim()).filter(Boolean).slice(0, 3).join(' · ');
           const n = Number(p.stock);
           const stock = isNaN(n) ? (p.stock || 'In stock') : (n > 5 ? 'In stock' : n > 0 ? 'Low stock' : 'Out of stock');
           return {
-            ...p, ugx, was, cat: ((p.cat || p.category) === 'Automation' ? 'Tech' : (p.cat || p.category)), icon: p.icon || 'box',
+            ...p, ugx, was: ugx == null ? null : was, priceOnRequest: ugx == null, cat: ((p.cat || p.category) === 'Automation' ? 'Tech' : (p.cat || p.category)), icon: p.icon || 'box',
             brand: p.brand || 'KAVO', rating: p.rating || 4.5, reviews: p.reviews || 0,
             badge: p.badge || (p.tags && p.tags[0]) || null, spec, stock,
           };

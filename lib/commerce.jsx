@@ -78,7 +78,7 @@
       },
       has: (id) => !!find(id),
       qtyOf: (id) => (find(id)?.qty || 0),
-      add: (id, n = 1) => { const e = find(id); if (e) e.qty += n; else items.push({ id, qty: n }); emit(); },
+      add: (id, n = 1) => { const pp = PRODUCTS.find((x) => x.id === id); if (pp && pp.priceOnRequest) { if (window.KG_askQuote) window.KG_askQuote(pp); return; } const e = find(id); if (e) e.qty += n; else items.push({ id, qty: n }); emit(); },
       setQty: (id, q) => { const e = find(id); if (!e) return; e.qty = Math.max(1, q); emit(); },
       remove: (id) => { items = items.filter((i) => i.id !== id); emit(); },
       clear: () => { items = []; emit(); },
@@ -311,7 +311,25 @@
     );
   }
 
+  // v30: helpers for products without a price
+  const WA_SHOP = '256764250125';
+  const askQuote = (p) => ModalStore.open('inquiry', { service: `${p.name}${p.sku ? ' (SKU ' + p.sku + ')' : ''}` });
+  const waAsk = (p) => 'https://wa.me/' + WA_SHOP + '?text=' + encodeURIComponent(`Hello KAVO Grid, please send me the price and availability of ${p.name}${p.sku ? ' (SKU ' + p.sku + ')' : ''}.`);
+  window.KG_askQuote = askQuote;
+  function QuoteBtn({ p, full }) {
+    return (
+      <button onClick={(e) => { e.stopPropagation(); askQuote(p); }}
+        style={{ width: full ? '100%' : 'auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, border: 'none', cursor: 'pointer', fontFamily: F,
+          padding: '9px 14px', borderRadius: 10, fontSize: 13, fontWeight: 800, background: T.amber, color: T.amberInk }}>
+        <Icon name="doc" size={16} color={T.amberInk} stroke={2.2} />Get price
+      </button>
+    );
+  }
   function AddBtn({ p, full }) {
+    if (p && p.priceOnRequest) return <QuoteBtn p={p} full={full} />;
+    return <AddBtnCart p={p} full={full} />;
+  }
+  function AddBtnCart({ p, full }) {
     const cart = useCart();
     const inCart = cart.has(p.id);
     const onClick = (e) => { e.stopPropagation(); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); };
@@ -1223,6 +1241,7 @@
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, marginBottom: 16 }}>
                 <AnimatedPrice ugx={p.ugx} style={{ fontSize: 32, fontWeight: 800, color: T.ink }} />
+                {p.priceOnRequest && <span style={{ fontSize: 13, fontWeight: 600, color: T.sub, paddingBottom: 4 }}>Ask us for today's price and availability</span>}
                 {p.was && <AnimatedPrice ugx={p.was} style={{ fontSize: 17, fontWeight: 600, color: T.sub, textDecoration: 'line-through', paddingBottom: 4 }} />}
                 {off > 0 && <span style={{ fontSize: 13, fontWeight: 800, color: T.red, background: '#FDECEC', padding: '5px 10px', borderRadius: 8, marginBottom: 3 }}>Save {off}%</span>}
               </div>
@@ -1246,8 +1265,19 @@
                 ))}
               </div>
               <div style={{ display: 'flex', gap: 12, marginTop: 'auto' }}>
-                <AddToCartLg p={base} />
-                <BuyNowBtn p={base} />
+                {base.priceOnRequest ? (
+                  <React.Fragment>
+                    <button onClick={() => askQuote(base)} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: 'none', cursor: 'pointer', fontFamily: F, padding: '13px 18px', borderRadius: 12, fontSize: 15, fontWeight: 800, background: T.amber, color: T.amberInk }}>
+                      <Icon name="doc" size={18} color={T.amberInk} /> Request a quote</button>
+                    <a href={waAsk(base)} target="_blank" rel="noopener noreferrer" style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, textDecoration: 'none', fontFamily: F, padding: '13px 18px', borderRadius: 12, fontSize: 15, fontWeight: 800, background: '#25D366', color: '#fff' }}>
+                      Ask on WhatsApp</a>
+                  </React.Fragment>
+                ) : (
+                  <React.Fragment>
+                    <AddToCartLg p={base} />
+                    <BuyNowBtn p={base} />
+                  </React.Fragment>
+                )}
               </div>
             </div>
           </div>
