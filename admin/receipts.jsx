@@ -37,7 +37,7 @@
   // ── Printable receipt sheet ──────────────────────────────────────────────
   function receiptHTML(r) {
     const rows = (r.items || []).map((l, i) => `<tr>
-      <td class="c">${i + 1}</td><td>${esc(l.name)}</td>
+      <td class="c">${i + 1}</td><td class="pn">${esc(l.name)}</td>
       <td class="r">${(Number(l.qty) || 0).toLocaleString('en-US')}</td>
       <td class="r">${money(l.price)}</td><td class="r">${money(lineTotal(l))}</td></tr>`).join('');
     const total = totalOf(r);
@@ -49,7 +49,8 @@
       disc > 0 ? [r.discountMode === 'percent' ? `Discount (${Number(r.discount) || 0}%)` : 'Discount', '\u2212 ' + money(disc)] : null,
       (Number(r.deliveryFee) || 0) > 0 ? ['Delivery fee', money(r.deliveryFee)] : null,
     ].filter(Boolean).map(([k, v]) => `<div class="trow"><span>${k}</span><strong>${v}</strong></div>`).join('');
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.number)}</title><style>
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.number)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" /><style>
 @page{size:A4;margin:14mm}
 *{box-sizing:border-box}
 body{margin:0;font-family:'Plus Jakarta Sans',system-ui,-apple-system,Segoe UI,sans-serif;color:#0B1A33;font-size:12px}
@@ -83,6 +84,27 @@ table.items td{padding:9px 10px;border-bottom:1px solid #EDF1F7;font-size:11.5px
 .sign{margin-top:30px;display:flex;justify-content:space-between;gap:40px}
 .sigbox{flex:1;border-top:1px solid #8A98B0;padding-top:6px;font-size:10px;color:#5A6B85;font-weight:700}
 .foot{margin-top:24px;padding-top:10px;border-top:1px solid #E4E9F2;text-align:center;font-size:9.5px;color:#8A98B0}
+/* v34: print polish — colours always print, brand accent, bold product names */
+html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{border-top:5px solid #1457E6;padding-top:16px}
+.ttl{color:#0B1A33;letter-spacing:3px}
+.ttl::after{content:'';display:block;width:46px;height:4px;border-radius:2px;background:#1457E6;margin-top:7px}
+.num{border:1.5px solid #0B1A33;border-radius:6px;padding:5px 12px;color:#0B1A33}
+.facts{border:1px solid #E4E9F2;border-radius:9px;padding:4px 12px}
+.facts .fact:last-child{border-bottom:none}
+table.items thead{display:table-header-group}
+table.items th{background:#0B1A33;color:#fff;border-bottom:none}
+table.items tr{break-inside:avoid;page-break-inside:avoid}
+table.items tbody tr:nth-child(even){background:#F7F9FC}
+table.items tbody tr:last-child td{border-bottom:2px solid #0B1A33}
+table.items td.pn{font-weight:800;color:#0B1A33;font-size:12px}
+.r{font-variant-numeric:tabular-nums;white-space:nowrap}
+.tot{border:1px solid #E4E9F2;border-radius:9px;overflow:hidden;padding:0}
+.tot .trow{padding:8px 13px}
+.tot .grand{background:#0B1A33;border-top:none;margin-top:0;padding-top:10px}
+.tot .grand span,.tot .grand strong{color:#fff}
+.bottom,.sign{break-inside:avoid;page-break-inside:avoid}
+.foot{border-top:2px solid #0B1A33}
 </style></head><body>
 <div class="top"><img class="logo" src="${window.COMPANY_LOGO}" alt="${esc(COMPANY.name)}" />
 <div class="co"><div>${esc(COMPANY.address)}</div><div>${esc(COMPANY.postal)}</div><div>${esc(COMPANY.phone)}</div><div>${esc(COMPANY.email)} &middot; ${esc(COMPANY.web)}</div><div><strong>TIN: ${esc(COMPANY.tin)}</strong></div></div></div>
@@ -113,6 +135,7 @@ ${balance > 0 ? `<div class="trow"><span>Balance due</span><strong class="bal">$
 </body></html>`;
   }
 
+  window.R_receiptHTML = (r) => receiptHTML(r);
   function printReceipt(r) {
     const old = document.getElementById('kg-rcpt-print');
     if (old) old.remove();
@@ -126,7 +149,10 @@ ${balance > 0 ? `<div class="trow"><span>Balance due</span><strong class="bal">$
     if (r && r.number) { document.title = r.number; doc.title = r.number; }
     const restore = () => { document.title = prevTitle; };
     try { f.contentWindow.addEventListener('afterprint', () => setTimeout(restore, 400)); } catch (e) {}
-    setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { restore(); } }, 320);
+    const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { restore(); } };
+    let fired = false; const once = () => { if (!fired) { fired = true; go(); } };
+    setTimeout(once, 2000);
+    setTimeout(() => { try { doc.fonts.ready.then(() => setTimeout(once, 150)); } catch (e) { once(); } }, 320);
   }
 
   // ── Editor ───────────────────────────────────────────────────────────────

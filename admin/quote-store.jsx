@@ -140,7 +140,7 @@
       <tr>
         <td class="c">${i + 1}</td>
         <td class="mono">${esc(it.code)}</td>
-        <td>${esc(it.description)}</td>
+        <td class="pn">${esc(it.description)}</td>
         <td class="c">${esc(it.uom)}</td>
         <td class="r">${Number(it.qty || 0).toLocaleString('en-US')}</td>
         <td class="r">${fmtMoney(it.unitPrice, q.currency)}</td>
