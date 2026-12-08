@@ -80,6 +80,27 @@
     );
   }
 
+  // v31: one product shelf (same look as the original Flash Deals block)
+  function Shelf({ title, sub, icon, tint, iconBg, items, flame, emptyMsg }) {
+    if (!items || (!items.length && !emptyMsg)) return null;
+    return (
+      <div className="ka-gut" style={{ padding: '30px 40px 0' }}>
+        <div style={{ border: `1px solid ${T.line}`, borderRadius: 18, overflow: 'hidden' }}>
+          <div className="ka-flash-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', background: tint, borderBottom: `1px solid ${T.line}` }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
+              <div style={{ width: 44, height: 44, borderRadius: 12, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={24} color="#fff" /></div>
+              <div><div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>{title}</div><div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>{sub}</div></div>
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>{items.length} products</div>
+          </div>
+          <div className="ka-flash-body" style={{ padding: 20 }}>
+            <Carousel items={items} emptyMsg={emptyMsg} accent={iconBg} flame={flame} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // CHANGE 3 & 4 — generic horizontal product carousel: responsive visible count,
   // arrows (slide one card), autoplay every 4s pausing on hover, and dot indicators.
   function Carousel({ items, emptyMsg, accent, flame, render }) {
@@ -186,7 +207,7 @@
     }, []);
     const term = debounced.trim().toLowerCase();
     const results = term ? PRODUCTS.filter((p) => (p.name + ' ' + p.sku + ' ' + p.brand + ' ' + p.cat).toLowerCase().includes(term)).slice(0, 10) : [];
-    const choose = (p) => { setOpen(false); setQ(''); ModalStore.open('productDetails', { id: p.id }); };
+    const choose = (p) => { if (window.InterestStore) window.InterestStore.note({ q: debounced || q }); setOpen(false); setQ(''); ModalStore.open('productDetails', { id: p.id }); };
     const onKey = (e) => {
       if (!open || !results.length) { if (e.key === 'Enter' && results[0]) choose(results[0]); return; }
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(results.length - 1, a + 1)); }
@@ -417,7 +438,36 @@
     // slicing the first 8 yields the newest 8. If fewer are tagged, all show; if none,
     // the Carousel renders its emptyMsg.
     const COMING_SOON = (() => { try { const r = JSON.parse(localStorage.getItem('pps_coming_soon')); return Array.isArray(r) ? r.filter((x) => x && x.image && x.name) : []; } catch (e) { return []; } })();
-    const FLASH = PRODUCTS.filter((p) => hasTag(p, 'Flash Deals')).slice(0, 8);
+    // ── v31 shelves ──
+    const [, bumpShelves] = React.useReducer((x) => x + 1, 0);
+    React.useEffect(() => { const f = () => bumpShelves(); window.addEventListener('kg-interest', f); return () => window.removeEventListener('kg-interest', f); }, []);
+    const [topIds, setTopIds] = React.useState([]);
+    React.useEffect(() => {
+      if (location.protocol === 'file:') return;
+      fetch('/api/top-products', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && Array.isArray(d.top)) setTopIds(d.top.map((x) => x.id)); }).catch(() => {});
+    }, []);
+    const SHELVES = React.useMemo(() => {
+      const used = new Set();
+      const photosFirst = (l) => l.filter((p) => p.image).concat(l.filter((p) => !p.image));
+      // Top Selling claims real best sellers first (by quantity sold), then items tagged Best Seller / Popular this week.
+      const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
+      const sold = topIds.map((id) => byId.get(id)).filter(Boolean);
+      const tagged = PRODUCTS.filter((p) => hasTag(p, 'Best Seller') || hasTag(p, 'Popular this week'));
+      const topCore = window.pickDiverse(sold.concat(tagged), 16, used, 2, false);
+      // Flash Sales: the 16 newest products (new uploads replace the oldest automatically).
+      const flash = window.pickDiverse(photosFirst(PRODUCTS.slice(0, 48)), 16, used, 3, false);
+      const top = topCore.concat(window.pickDiverse(photosFirst(PRODUCTS.slice().reverse()), 16 - topCore.length, used, 2));
+      // Best on your search: matches this visitor's searches and viewed products, most relevant first.
+      const v = window.InterestStore.read();
+      const personal = Object.keys(v.terms || {}).length > 0 || Object.keys(v.cats || {}).length > 0;
+      const ranked = personal
+        ? PRODUCTS.map((p) => ({ p, s: window.InterestStore.score(p, v) + (p.image ? 0.5 : 0) })).filter((x) => x.s > 0.5).sort((a, b) => b.s - a.s).map((x) => x.p)
+        : [];
+      const bestCore = window.pickDiverse(ranked, 16, used, 2, false);
+      const rest = photosFirst(PRODUCTS.slice(Math.floor(PRODUCTS.length / 3)).concat(PRODUCTS.slice(0, Math.floor(PRODUCTS.length / 3))));
+      const best = bestCore.concat(window.pickDiverse(rest, 16 - bestCore.length, used, 2));
+      return { flash, top, best, personal };
+    }, [topIds, PRODUCTS.length, (window.InterestStore.read().terms ? JSON.stringify(window.InterestStore.read()) : '')]);
     return (
       <div style={{ fontFamily: F, background: '#fff', color: T.ink, width: '100%', WebkitFontSmoothing: 'antialiased' }}>
         {/* utility bar */}
@@ -498,20 +548,10 @@
           </div>
         </div>
 
-        {/* flash deals */}
-        <div className="ka-gut" style={{ padding: '30px 40px 0' }}>
-          <div style={{ border: `1px solid ${T.line}`, borderRadius: 18, overflow: 'hidden' }}>
-            <div className="ka-flash-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', background: 'linear-gradient(90deg,#FFF1F1,#FFF7EC)', borderBottom: `1px solid ${T.line}` }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
-                <div style={{ width: 44, height: 44, borderRadius: 12, background: T.red, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="fire" size={24} color="#fff" /></div>
-                <div><div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>Featured products</div><div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>Hand-picked from our catalogue</div></div>
-              </div>
-            </div>
-            <div className="ka-flash-body" style={{ padding: 20 }}>
-              <Carousel items={FLASH} emptyMsg="No featured products right now." accent={T.red} flame={true} />
-            </div>
-          </div>
-        </div>
+        {/* v31: three product shelves — no product appears in two of them */}
+        <Shelf title="Flash Sales" sub="Our newest arrivals" icon="fire" tint="linear-gradient(90deg,#FFF1F1,#FFF7EC)" iconBg={T.red} items={SHELVES.flash} flame={true} emptyMsg="New products appear here as soon as they are added." />
+        <Shelf title="Top Selling Products" sub="What our customers buy most" icon="star" tint={`linear-gradient(90deg, ${T.chip}, #F4F8FF)`} iconBg={T.blue} items={SHELVES.top} emptyMsg="" />
+        <Shelf title="Best on your search" sub={SHELVES.personal ? 'Picked from what you searched and viewed' : 'Search or open a product and this shelf learns what you need'} icon="search" tint="linear-gradient(90deg,#FFF8EC,#FFFDF7)" iconBg={T.amber} items={SHELVES.best} emptyMsg="" />
 
         {/* coming soon */}
         {COMING_SOON.length > 0 && <div className="ka-gut" style={{ padding: '34px 40px 0' }}>
