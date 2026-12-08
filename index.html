@@ -100,6 +100,24 @@ body.pps-inline-open .ka-home-body{display:none}
     .rcpt { padding: 0; max-width: none; }
   }
 </style>
+<!-- v34: same professional print look as the admin quotations / receipts. -->
+<style id="pps-receipt-polish">
+  .rcpt, #pps-receipt-root { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rcpt { border-top: 5px solid #1457E6; padding-top: 24px; }
+  @media print { .rcpt { padding-top: 12px !important; } }
+  .rcpt-title { color: #0B1A33; letter-spacing: 4px; }
+  .rcpt-title::after { content: ''; display: block; width: 46px; height: 4px; border-radius: 2px; background: #1457E6; margin-top: 7px; }
+  .rcpt-num { border: 1.5px solid #0B1A33; border-radius: 6px; padding: 5px 12px; display: inline-block; }
+  .rcpt-num span { color: #5A6B85; }
+  table.rcpt-items thead { display: table-header-group; }
+  table.rcpt-items tr { break-inside: avoid; page-break-inside: avoid; }
+  table.rcpt-items tbody tr:last-child td { border-bottom: 2px solid #0B1A33; }
+  table.rcpt-items td.pn { font-weight: 800; color: #0B1A33; font-size: 12.5px; width: 40%; }
+  table.rcpt-items .mono { font-weight: 600; color: #3A4A66; font-size: 11px; }
+  .rcpt-totals { border-color: #D3DBE8; }
+  .rcpt-bottom { break-inside: avoid; page-break-inside: avoid; }
+  .rcpt-foot { border-top: 2px solid #0B1A33; }
+</style>
 <!-- Homepage responsive layout. Desktop (≥1200px) is untouched. Layout hooks are
      the ka-* classNames in screens/home-a.jsx; !important is needed because the
      page renders with inline React styles. Scoped to #root so the print receipt
