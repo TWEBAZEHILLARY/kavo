@@ -237,6 +237,7 @@ const CATEGORIES = [
   { icon: 'panel', name: 'Enclosures', count: '1,275' },
   { icon: 'socket', name: 'Wiring Devices', count: '1,690' },
   { icon: 'sensor', name: 'Tech', count: '760' },
+  { icon: 'bolt', name: 'Solar & Energy', count: '0' },
 ];
 
 // v29: counts are the real number of listed products in each category.
@@ -342,7 +343,58 @@ const SAMPLE_ORDER = {
   discountUgx: 58000,
 };
 
+// ── v31: what this visitor searches for and opens (kept only in their own browser) ──
+const InterestStore = (() => {
+  const KEY = 'kg_interest';
+  const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+  const save = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} };
+  const bump = (m, k, w) => { if (k) m[k] = (m[k] || 0) + w; };
+  const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+  return {
+    read,
+    note: ({ q, p } = {}) => {
+      const v = read(); v.terms = v.terms || {}; v.cats = v.cats || {}; v.brands = v.brands || {};
+      words(q).forEach((t) => bump(v.terms, t, 3));
+      if (p) { bump(v.cats, p.cat, 2); bump(v.brands, String(p.brand || '').toLowerCase(), 1); words(p.name).slice(0, 4).forEach((t) => bump(v.terms, t, 1)); }
+      v.terms = Object.fromEntries(Object.entries(v.terms).sort((a, b) => b[1] - a[1]).slice(0, 40));
+      save(v);
+      try { window.dispatchEvent(new Event('kg-interest')); } catch (e) {}
+    },
+    score: (p, v) => {
+      if (!v) return 0;
+      const hay = (p.name + ' ' + (p.sku || '') + ' ' + (p.brand || '') + ' ' + p.cat).toLowerCase();
+      let s = 0;
+      Object.entries(v.terms || {}).forEach(([t, w]) => { if (hay.includes(t)) s += w; });
+      s += ((v.cats || {})[p.cat] || 0) + ((v.brands || {})[String(p.brand || '').toLowerCase()] || 0) * 0.5;
+      return s;
+    },
+  };
+})();
+
+// "Family" = brand + first two words: keeps look-alike items (twenty contactor sizes) apart.
+const familyOf = (p) => (String(p.brand || '') + ' ' + String(p.name || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length > 2).slice(0, 2).join(' ')).toLowerCase();
+// Pick n products: never one already used elsewhere, categories taken in turn, at most `perFamily` look-alikes.
+function pickDiverse(list, n, used, perFamily = 2, rotate = true) {
+  const out = [], fam = {}, buckets = new Map();
+  list.forEach((p) => { if (!p || used.has(p.id)) return; const k = rotate ? (p.cat || 'Other') : 'all'; if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(p); });
+  let moved = true;
+  while (out.length < n && moved) {
+    moved = false;
+    for (const arr of buckets.values()) {
+      while (arr.length) {
+        const p = arr.shift(), f = familyOf(p);
+        if ((fam[f] || 0) >= perFamily) continue;
+        fam[f] = (fam[f] || 0) + 1; out.push(p); moved = true; break;
+      }
+      if (out.length >= n) break;
+    }
+  }
+  out.forEach((p) => used.add(p.id));
+  return out;
+}
+
 Object.assign(window, {
+  InterestStore, pickDiverse, familyOf,
   CurrencyStore, useCurrency, AnimatedPrice, CurrencySwitch, fmtParts,
   Icon, Stars, ProductShot, PRODUCTS, CATEGORIES, BRANDS, RATES, SYM,
   productDetail, SAMPLE_ORDER,

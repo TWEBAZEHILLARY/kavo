@@ -1191,6 +1191,7 @@
   function ProductModal() {
     const data = ModalStore.getData() || {};
     const base = PRODUCTS.find((x) => x.id === data.id) || PRODUCTS[0];
+    React.useEffect(() => { if (base && window.InterestStore) window.InterestStore.note({ p: base }); }, [base && base.id]);
     const p = productDetail(base);
     const off = p.was ? Math.round((1 - p.ugx / p.was) * 100) : 0;
     const [open, setOpen] = React.useState(0);
