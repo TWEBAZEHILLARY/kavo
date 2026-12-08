@@ -481,7 +481,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v29', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v31', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -580,6 +580,18 @@ export default {
         }
         if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM presence WHERE last_at < ?').bind(now - 864e5).run();
         return json({ ok: true });
+      }
+      // v31: best-selling product ids for the home page (quantities only, no customer data).
+      if (url.pathname === '/api/top-products' && request.method === 'GET') {
+        const row = await env.DB.prepare('SELECT json FROM sync WHERE key = ?').bind('pps_orders').first();
+        let orders = []; try { orders = JSON.parse(row ? row.json : '[]'); } catch (e) {}
+        const qty = {};
+        (Array.isArray(orders) ? orders : []).forEach((o) => {
+          if (!o || /cancel/i.test(String(o.status || ''))) return;
+          (Array.isArray(o.items) ? o.items : []).forEach((it) => { const id = String(it && (it.productId || it.id) || ''); if (id) qty[id] = (qty[id] || 0) + (Number(it.qty) || 1); });
+        });
+        const top = Object.entries(qty).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([id, q]) => ({ id, qty: q }));
+        return new Response(JSON.stringify({ top }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300', ...SEC_HEADERS } });
       }
       if (url.pathname === '/api/online' && request.method === 'GET') {
         if (!admin) return json({ error: 'Admin token required' }, 401);
