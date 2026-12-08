@@ -197,15 +197,16 @@
     };
     const uploaded = typeof f.image === 'string' && f.image.startsWith('data:');
 
-    const valid = f.name.trim() && f.regularPrice !== '' && Number(f.regularPrice) > 0 && f.stock !== '';
+    // v30: price is optional — no price shows "Price on request" on the website.
+    const valid = f.name.trim() && (f.regularPrice === '' || Number(f.regularPrice) >= 0) && f.stock !== '';
     const save = () => {
       setTouched(true);
-      if (!valid) { ToastStore.push('Add a name, regular price and stock quantity.', { title: 'Check the form', icon: 'doc', tone: 'error' }); return; }
+      if (!valid) { ToastStore.push('Add a name and stock quantity.', { title: 'Check the form', icon: 'doc', tone: 'error' }); return; }
       const sku = f.sku.trim() || (f.brand.trim().slice(0, 3).toUpperCase() || 'PPS') + '-' + Math.random().toString(36).slice(2, 7).toUpperCase();
       const prod = {
         ...f, images: photos.slice(0, MAX_PHOTOS), image: photos[0] || '',
         id: f.id || A_uid('p'), sku, name: f.name.trim(), brand: f.brand.trim(),
-        regularPrice: Number(f.regularPrice), salePrice: f.salePrice === '' ? null : Number(f.salePrice),
+        regularPrice: Number(f.regularPrice) || 0, salePrice: f.salePrice === '' ? null : Number(f.salePrice),
         stock: Number(f.stock), icon: f.icon || A_CAT_ICON[f.category] || 'box',
         home_bested: !!f.home_bested, imported: !!f.imported, import_fee: f.imported ? (Number(f.import_fee) || 0) : 0,
         payment_terms: f.payment_terms || 'Advance Payment',
@@ -233,7 +234,7 @@
           <Field label="Brand"><Input value={f.brand} onChange={set('brand')} placeholder="ABB" /></Field>
           <Field label="Category"><Select value={f.category} onChange={(v) => setF((s) => ({ ...s, category: v, icon: A_CAT_ICON[v] || s.icon }))} options={A_CATEGORIES} /></Field>
           <Field label="Stock quantity"><Input type="number" min="0" value={f.stock} onChange={set('stock')} placeholder="24" style={err(f.stock === '')} /></Field>
-          <Field label="Regular price (UGX)"><Input type="number" min="0" value={f.regularPrice} onChange={set('regularPrice')} placeholder="545000" style={err(!(Number(f.regularPrice) > 0))} /></Field>
+          <Field label="Regular price (UGX)" hint="leave empty for Price on request"><Input type="number" min="0" value={f.regularPrice} onChange={set('regularPrice')} placeholder="Price on request" /></Field>
           <Field label="Sale price (UGX)" hint="optional"><Input type="number" min="0" value={f.salePrice} onChange={set('salePrice')} placeholder="486000" /></Field>
           <Field label="Description" full><Textarea rows={2} value={f.description} onChange={set('description')} placeholder="Short marketing description shown on the product page." /></Field>
           <Field label="Specifications" hint="one key: value per line" full><Textarea rows={3} value={f.specs} onChange={set('specs')} placeholder={'Rating: 63A\nPoles: 3P\nBreaking: 36kA'} /></Field>
@@ -403,7 +404,7 @@
                   <Td><span style={{ fontSize: 12, fontWeight: 700, color: T.sub, fontVariantNumeric: 'tabular-nums' }}>{p.sku}</span></Td>
                   <Td><span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink }}>{p.category}</span></Td>
                   <Td align="right">
-                    <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink, fontVariantNumeric: 'tabular-nums' }}>{A_money(A_priceOf(p))}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink, fontVariantNumeric: 'tabular-nums' }}>{A_priceOf(p) > 0 ? A_money(A_priceOf(p)) : <span style={{ color: T.amberInk }}>On request</span>}</div>
                     {sale && <div style={{ fontSize: 11.5, fontWeight: 600, color: T.sub, textDecoration: 'line-through', fontVariantNumeric: 'tabular-nums' }}>{A_money(p.regularPrice)}</div>}
                   </Td>
                   <Td align="center">

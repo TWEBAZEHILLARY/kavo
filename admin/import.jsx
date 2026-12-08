@@ -11,7 +11,7 @@
     { key: 'brand', head: 'Brand', width: 14, note: 'e.g. ABB, Schneider.' },
     { key: 'category', head: 'Category*', width: 22, note: 'Must be one of the categories on the Reference sheet.' },
     { key: 'stock', head: 'Stock Quantity*', width: 15, note: 'Whole number, 0 or more.' },
-    { key: 'regularPrice', head: 'Regular Price (UGX)*', width: 19, note: 'Numbers only, no commas or "UGX".' },
+    { key: 'regularPrice', head: 'Regular Price (UGX)', width: 19, note: 'Numbers only, no commas or "UGX". Leave empty for Price on request.' },
     { key: 'salePrice', head: 'Sale Price (UGX)', width: 17, note: 'Optional. Leave blank if not on offer.' },
     { key: 'description', head: 'Description', width: 40, note: 'Short marketing description.' },
     { key: 'specs', head: 'Specifications', width: 40, note: 'One "Key: Value" per line, or separated by " | ".' },
@@ -160,7 +160,8 @@
       const name = txt(o.name);
       if (!name) errs.push('Product name is missing');
       const reg = num(o.regularPrice);
-      if (reg == null || reg <= 0) errs.push('Regular price must be a number above 0');
+      if (reg != null && reg < 0) errs.push('Regular price cannot be negative');
+      if (reg == null || reg === 0) warns.push('No price: shows "Price on request" on the website');
       const stock = num(o.stock);
       if (stock == null || stock < 0) errs.push('Stock quantity must be 0 or more');
       const sale = num(o.salePrice);
