@@ -514,6 +514,18 @@
   const INQ_KEY = 'pps_inquiries';
   const INQ_ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.gif,.webp';
   const INQ_MAX_BYTES = 2 * 1024 * 1024;
+  // v33: private random key that lets this browser read replies without an account.
+  const guestKey = (create) => {
+    try {
+      let k = localStorage.getItem('kg_guest_key');
+      if (!k && create && window.crypto && crypto.getRandomValues) {
+        const b = new Uint8Array(24); crypto.getRandomValues(b);
+        k = 'gk_' + btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        localStorage.setItem('kg_guest_key', k);
+      }
+      return k || '';
+    } catch (e) { return ''; }
+  };
   const InqStore = (() => {
     const subs = new Set();
     const read = () => { try { const r = JSON.parse(localStorage.getItem(INQ_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; } };
@@ -521,7 +533,10 @@
     window.addEventListener('pps-sync', (e) => { if (e.detail && e.detail.key === INQ_KEY) emit(); });
     window.addEventListener('storage', (e) => { if (e.key === INQ_KEY) emit(); });
     const norm = (v) => String(v || '').trim().toLowerCase();
-    const mine = (email) => { const em = norm(email); return em ? read().filter((q) => norm(q.email) === em) : []; };
+    // v33: a signed-in client sees inquiries sent with their email; anyone
+    // (signed in or not) also sees the ones sent from this browser (_g, set by
+    // the server when the browser's private guest key matches).
+    const mine = (email) => { const em = norm(email); return read().filter((q) => q && ((em && norm(q.email) === em) || q._g)); };
     const unread = (q) => (q.thread || []).filter((m) => m.from === 'admin' && !m.readByClient).length;
     return {
       read, mine, unread,
@@ -623,18 +638,22 @@
     );
     return (
       <Overlay width={760} onClose={() => ModalStore.close()}>
-        <ModalHead title={cur ? cur.subject : 'My Inquiries'} sub={cur ? cur.id + ' · ' + (cur.status || 'New') : 'Replies from the KAVO team appear here'} onClose={() => ModalStore.close()} />
+        <ModalHead title={cur ? cur.subject : 'Messages'} sub={cur ? cur.id + ' · ' + (cur.status || 'New') : 'Replies from the KAVO team appear here'} onClose={() => ModalStore.close()} />
         {!cur ? (
           <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: 22, background: T.surface }}>
             {sorted.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '40px 20px', background: '#fff', border: `1px solid ${T.line}`, borderRadius: 14 }}>
                 <Icon name="doc" size={30} color={T.sub} style={{ margin: '0 auto 10px' }} />
                 <div style={{ fontSize: 15.5, fontWeight: 800, color: T.ink }}>No inquiries yet</div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: T.sub, marginTop: 4 }}>Inquiries you send while signed in as {email} will show here with our replies.</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.sub, marginTop: 4 }}>{email ? `Inquiries you send as ${email} or from this browser show here with our replies.` : 'Ask us about any product. Our replies will show here, on this browser, even without an account.'}</div>
                 <button onClick={() => ModalStore.open('inquiry')} style={{ marginTop: 16, border: 'none', background: T.amber, color: T.amberInk, padding: '11px 18px', borderRadius: 11, fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: F }}>Send an inquiry</button>
               </div>
             ) : (
               <div style={{ display: 'grid', gap: 10 }}>
+                {!email && <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#FFF8E6', border: '1px solid #F3D9A0', borderRadius: 12, padding: '10px 14px', fontSize: 12.5, fontWeight: 600, color: T.amberInk, lineHeight: 1.45 }}>
+                  <Icon name="lock" size={17} color={T.amberInk} />
+                  <span style={{ flex: 1 }}>These conversations are saved on this browser only. <button onClick={() => ModalStore.open('login')} style={{ border: 'none', background: 'none', padding: 0, color: T.blue, fontWeight: 800, cursor: 'pointer', fontFamily: F, fontSize: 12.5 }}>Sign in</button> with the same email to see them on any phone or computer.</span>
+                </div>}
                 {sorted.map((q) => {
                   const n = InqStore.unread(q);
                   const t = q.thread || [];
@@ -694,9 +713,8 @@
     const { email, unread } = useInquiryInbox();
     const prev = React.useRef(null);
     React.useEffect(() => {
-      if (!email) { prev.current = null; return; }
       const grew = prev.current === null ? unread > 0 : unread > prev.current;
-      if (grew) ToastStore.push(`You have ${unread} new repl${unread === 1 ? 'y' : 'ies'} from KAVO. Open Account → My Inquiries.`, { title: 'New reply to your inquiry', icon: 'doc', tone: 'info' });
+      if (grew) ToastStore.push(`You have ${unread} new repl${unread === 1 ? 'y' : 'ies'} from KAVO. Tap the messages icon at the top of the page to read ${unread === 1 ? 'it' : 'them'}.`, { title: 'New reply to your inquiry', icon: 'chat', tone: 'info' });
       prev.current = unread;
     }, [email, unread]);
     return null;
@@ -751,6 +769,8 @@
           thread: [],
           status: 'New',
         };
+        // v33: not signed in → give this browser a private key so it can read our replies.
+        if (!AuthStore.isLoggedIn() && guestKey(true)) rec._g = 1;
         list.unshift(rec);
         try { localStorage.setItem('pps_inquiries', JSON.stringify(list)); }
         catch (qe) {
@@ -769,7 +789,7 @@
         message, inquiry_id: rec ? rec.id : '',
       });
       ModalStore.close();
-      ToastStore.push(`Thanks ${name.split(' ')[0]} — our team replies with a written quotation, usually within 24 hours.${AuthStore.isLoggedIn() ? ' Replies appear under Account → My Inquiries.' : ''}`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
+      ToastStore.push(`Thanks ${name.split(' ')[0]} — our team usually replies within 24 hours. Replies appear under the messages icon at the top of the page${AuthStore.isLoggedIn() ? '' : ' on this browser (sign in to see them on any device)'}.`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
     };
     const fld = { width: '100%', border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '12px 14px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff', boxSizing: 'border-box' };
     const lbl = { fontSize: 13, fontWeight: 800, color: T.ink, marginBottom: 7, display: 'block' };

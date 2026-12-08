@@ -144,6 +144,7 @@ const ICONS = {
   package: 'M21 8l-9-5-9 5v8l9 5 9-5z M3 8l9 5 9-5 M12 13v8 M16.5 5.5l-9 5',
   lock: 'M6 11h12v9H6z M9 11V8a3 3 0 0 1 6 0v3',
   rotate: 'M4 12a8 8 0 1 1 2.3 5.6 M4 18v-4h4',
+  chat: 'M4 5h16v11H9l-5 4z M8 9h8 M8 12h5',
 };
 
 function Icon({ name, size = 22, stroke = 2, color = 'currentColor', style, fill = 'none' }) {
