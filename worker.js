@@ -219,7 +219,9 @@ function mergeList(key, oldJson, newJson, mode) {
   return JSON.stringify(fresh.concat(out));
 }
 
-function applyOps(key, list, ups, dels, admin) {
+function applyOps(key, list, ups, dels, admin, own) {
+  const inq = key === 'pps_inquiries' && !admin;
+  const stamp = (x) => { if (!inq) return x; const o = { ...x }; delete o._g; delete o.gh; if (own && own.gh) o.gh = own.gh; return o; };
   const rule = ID_RULES[key], out = list.slice(), pos = new Map(), renamed = {};
   out.forEach((x, i) => { const k = idOf(x); if (k) pos.set(k, i); });
   let max = 0;
@@ -230,14 +232,20 @@ function applyOps(key, list, ups, dels, admin) {
     if (!x || typeof x !== 'object') return;
     const k = idOf(x); if (!k) return;
     const i = pos.get(k);
-    if (i == null) { if (!admin && dupClient(x)) return; fresh.push(x); pos.set(k, -1); return; }
+    if (i == null) { if (!admin && dupClient(x)) return; fresh.push(stamp(x)); pos.set(k, -1); return; }
     if (i < 0) return;
     const prev = out[i];
-    if (admin) { out[i] = key === 'pps_inquiries' ? { ...x, thread: mergeThreads(prev.thread, x.thread) } : x; return; }
+    if (admin) {
+      if (key === 'pps_inquiries') { const o = { ...x, thread: mergeThreads(prev.thread, x.thread) }; delete o._g; if (prev.gh) o.gh = prev.gh; out[i] = o; } else out[i] = x;
+      return;
+    }
     if (rule && rule.who(prev) !== rule.who(x)) {
       if (dupClient(x)) return;
-      const nid = rule.make(++max); renamed[x.id] = nid; fresh.push({ ...x, id: nid }); pos.set(nid, -1); return;
+      const nid = rule.make(++max); renamed[x.id] = nid; fresh.push(stamp({ ...x, id: nid })); pos.set(nid, -1); return;
     }
+    // v33: only the person who sent an inquiry (same signed-in email, or the
+    // same guest browser) can add messages to it.
+    if (inq && !ownsInquiry(prev, own)) return;
     if (key === 'pps_inquiries' && Array.isArray(x.thread)) out[i] = { ...prev, thread: mergeThreads(prev.thread, x.thread) };
   });
   let result = fresh.concat(out);
@@ -299,12 +307,28 @@ async function clientOf(req, env) {
   if (!row || row.expires_at < Date.now()) return null;
   return { token: t, email: row.email, clientId: row.client_id };
 }
-function ownRecords(key, list, who) {
+// v33: a visitor who is not signed in gets a random secret "guest key" kept in
+// their browser (header x-guest-key). Only its SHA-256 is stored on the
+// inquiry, so the same browser can read the KAVO team's replies without an
+// account. IP addresses are NOT used: mobile networks put many people behind
+// one IP and a phone's IP changes, so replies would leak or get lost.
+async function guestOf(req) {
+  const k = String(req.headers.get('x-guest-key') || '');
+  if (!/^gk_[A-Za-z0-9_-]{32,64}$/.test(k)) return null;
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)));
+  let h = ''; for (let i = 0; i < 16; i++) h += d[i].toString(16).padStart(2, '0');
+  return h;
+}
+const ownsInquiry = (q, own) => !!(q && own && ((own.email && normEmail(q.email) === own.email) || (own.gh && q.gh === own.gh)));
+function ownRecords(key, list, who, gh) {
+  if (key === 'pps_inquiries') {
+    const own = { email: who && who.email, gh };
+    return list.filter((q) => ownsInquiry(q, own)).map((q) => { const o = { ...q }; delete o.gh; if (gh && q.gh === gh) o._g = 1; return o; });
+  }
   if (!who || !who.email) return [];
   const e = who.email;
   if (key === 'pps_clients') return list.filter((c) => c && normEmail(c.email) === e).map(publicClient);
   if (key === 'pps_orders') return list.filter((o) => o && normEmail(o.customerEmail || o.email) === e);
-  if (key === 'pps_inquiries') return list.filter((q) => q && normEmail(q.email) === e);
   return [];
 }
 // Social sign-in must prove the email with a Firebase ID token (RS256 JWT).
@@ -481,7 +505,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v31', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v33', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -638,6 +662,8 @@ export default {
         let ups = Array.isArray(body.upserts) ? body.upserts : [];
         if (key === 'pps_orders' && !admin) ups = await repriceOrders(env.DB, ups);
         const dels = admin && Array.isArray(body.deletes) ? body.deletes.map(String) : [];
+        let own = null;
+        if (!admin) { const who = await clientOf(request, env); own = { email: who && who.email, gh: await guestOf(request) }; }
         if (key === 'pps_clients') {
           for (let i = 0; i < ups.length; i++) {
             const c = ups[i];
@@ -654,7 +680,7 @@ export default {
         for (let attempt = 0; attempt < 8; attempt++) {
           const row = await env.DB.prepare('SELECT json, updated_at FROM sync WHERE key = ?').bind(key).first();
           let list = []; if (row) { try { list = JSON.parse(row.json); } catch (e) {} if (!Array.isArray(list)) list = []; }
-          const res = applyOps(key, list, ups, dels, admin);
+          const res = applyOps(key, list, ups, dels, admin, own);
           const value = JSON.stringify(res.list);
           if (value.length > 1900000) return json({ error: 'Too large for database' }, 413);
           const now = Math.max(Date.now(), row ? row.updated_at + 1 : 0);
@@ -708,8 +734,8 @@ export default {
         // v27: customers only ever receive their own records; visitors get none.
         if (CUSTOMER_KEYS.has(key) && !admin) {
           let l = []; try { l = JSON.parse(row.json); } catch (e) {}
-          const who = await clientOf(request, env);
-          return json({ key: row.key, json: JSON.stringify(ownRecords(key, Array.isArray(l) ? l : [], who)), updatedAt: row.updated_at });
+          const who = await clientOf(request, env), gh = key === 'pps_inquiries' ? await guestOf(request) : null;
+          return json({ key: row.key, json: JSON.stringify(ownRecords(key, Array.isArray(l) ? l : [], who, gh)), updatedAt: row.updated_at });
         }
         // Staff (non-admin) sessions never receive other people's passwords.
         if (key === 'pps_users' && access.role === 'staff') {
@@ -721,6 +747,8 @@ export default {
 
       if (request.method === 'PUT' || request.method === 'POST') {
         if (PUBLIC_KEYS.has(key) && !admin) return json({ error: 'Admin token required' }, 401);
+        // v33: visitors save inquiries record by record (/api/rec), never as a whole list.
+        if (key === 'pps_inquiries' && !admin) return json({ error: 'Use /api/rec/pps_inquiries' }, 403);
         // Only administrators may change employee accounts.
         if (key === 'pps_users' && access.role !== 'admin') return json({ error: 'Only an administrator can change employee accounts' }, 403);
         let body;
