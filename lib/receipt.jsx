@@ -159,7 +159,7 @@
     const rows = r.items.map((it, i) => `
       <tr>
         <td class="c">${i + 1}</td>
-        <td>${esc(it.name)}</td>
+        <td class="pn">${esc(it.name)}</td>
         <td class="mono">${esc(it.sku)}</td>
         <td class="r">${Number(it.qty || 0).toLocaleString('en-US')}</td>
         <td class="r">${money(it.price)}</td>
@@ -228,8 +228,6 @@
           <div class="rcpt-lbl">Notes</div>
           ${r.payOnDelivery ? `<p><strong>Payment on delivery \u2014 ${money(r.total)} due on arrival.</strong> No payment has been collected in advance for this order.</p>` : (r.balanceDue > 0 ? `<p><strong>Deposit received \u2014 ${money(r.balanceDue)} balance due on delivery.</strong></p>` : '')}
           <p>This receipt confirms the items and amounts for order ${esc(r.orderId)}. Goods supplied are covered by the applicable manufacturer warranty, handled through ${esc(COMPANY.name)}.</p>
-          <div class="rcpt-qr" aria-hidden="true"></div>
-          <div class="rcpt-qrlbl">Scan to verify · ${esc(r.number)}</div>
         </div>
         <div class="rcpt-totals">
           ${totalRows}
