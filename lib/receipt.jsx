@@ -53,7 +53,7 @@
     const method = payment || 'Advance Payment';
     const addr = deliveryAddress || (user && user.address) || 'Kampala, Uganda';
     // 'kampala' = transport fee charged; 'outside' = delivery arranged separately.
-    const area = deliveryArea || (/kampala/i.test(String(addr)) ? 'kampala' : 'outside');
+    const area = deliveryArea || (/kampala/i.test(String(addr)) ? 'kampala' : 'outside');  // 'pickup' = collected at the store
     const order = {
       id: '#KG-' + seq,
       clientId: (user && user.userId) || '', clientName: name,
@@ -63,7 +63,7 @@
       items: lineItems,
       total: grandTotal, importFees: importFeeTotal, transportFee: deliveryFeeTotal,
       deliveryFee: deliveryFeeTotal, deliveryArea: area,
-      deliveryNote: area === 'outside' ? 'Delivery to be arranged' : '',
+      deliveryNote: area === 'outside' ? 'Delivery to be arranged' : area === 'pickup' ? 'Customer collects at the store' : '',
       totals: { subtotal, importFees: importFeeTotal, deliveryFee: deliveryFeeTotal, grandTotal, deliveryArea: area },
       // Actual stage transitions are recorded here; the storefront Track Order
       // timeline and the admin order timeline both read from this array.
@@ -73,11 +73,12 @@
       // on delivery skip that wait and go straight to awaiting arrival.
       status: 'Pending', payment: method, paymentMethod: method,
       paymentTerms: paymentTerms || 'Advance Payment',
-      payOnDelivery: paymentTerms === 'On Delivery',
+      payOnDelivery: paymentTerms === 'On Delivery' || paymentTerms === 'Pay in Store',
+      payInStore: paymentTerms === 'Pay in Store',
       awaitingArrival: paymentTerms === 'On Delivery',
-      amountDueNow: paymentTerms === 'On Delivery' ? 0 : (amountDueNow != null ? Number(amountDueNow) : grandTotal),
-      balanceDue: balanceDue != null ? Number(balanceDue) : (paymentTerms === 'On Delivery' ? grandTotal : 0),
-      paymentStatus: paymentTerms === 'On Delivery' ? 'Payable on delivery' : 'Awaiting verification',
+      amountDueNow: (paymentTerms === 'On Delivery' || paymentTerms === 'Pay in Store') ? 0 : (amountDueNow != null ? Number(amountDueNow) : grandTotal),
+      balanceDue: balanceDue != null ? Number(balanceDue) : ((paymentTerms === 'On Delivery' || paymentTerms === 'Pay in Store') ? grandTotal : 0),
+      paymentStatus: paymentTerms === 'On Delivery' ? 'Payable on delivery' : paymentTerms === 'Pay in Store' ? 'Payable at our store' : 'Awaiting payment',
       source: 'storefront',
     };
     writeOrders([order, ...list]);

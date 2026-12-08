@@ -234,7 +234,10 @@ const CATEGORIES = [
   { icon: 'sensor', name: 'Tech', count: '760' },
 ];
 
-const BRANDS = ['ABB', 'Schneider', 'Siemens', 'Legrand', 'Eaton', 'WEG', 'Philips', 'Nexans'];
+// v29: counts are the real number of listed products in each category.
+CATEGORIES.forEach((c) => { c.count = String(PRODUCTS.filter((p) => p.cat === c.name).length); });
+
+const BRANDS = ['Schneider', 'ABB', 'Eaton', 'Siemens', 'HPL', 'KEW', 'Selec', 'Felicity'];
 
 // ── Product detail enrichment ──────────────────────────────────────────────
 // Each catalogue product is augmented (on demand) with the richer fields a
@@ -257,6 +260,8 @@ const REVIEW_BODIES = [
 ];
 
 function productReviews(p) {
+  // v29: KAVO shows only real customer reviews. None are collected yet, so none are shown.
+  return [];
   // Deterministic per-product selection so a product always shows the same set.
   const seed = p.id.replace(/\D/g, '') * 1 || 1;
   const out = [];
@@ -272,10 +277,11 @@ function productReviews(p) {
 
 function productFaqs(p) {
   return [
-    { q: 'Shipping & Returns', a: 'Same-day dispatch on in-stock Kampala orders placed before 3pm. Nationwide delivery in 1–3 working days. 30-day returns on unused items in original packaging.' },
+    { q: 'Delivery & Collection', a: 'Collect from our store, or we deliver. Kampala delivery is charged at checkout; delivery outside Kampala is quoted on WhatsApp. Delivery dates are confirmed when you order.' },
     { q: 'Product Specifications', a: `${p.spec}. Supplied with the manufacturer datasheet and, where applicable, a certificate of conformity. SKU ${p.sku}.` },
-    { q: 'Warranty Information', a: `Backed by the ${p.brand} manufacturer warranty against defects. As an authorised distributor we handle any warranty claim on your behalf.` },
-    { q: 'Bulk & Trade Pricing', a: 'Volume tiers and Net-30 terms are available on a trade account. Add the item to a quote or contact our desk for project pricing.' },
+    { q: 'Payment', a: 'Pay at our store, pay on delivery, or pay in advance by mobile money or bank transfer before delivery. Imported and made-to-order items are paid before we order them.' },
+    { q: 'Warranty Information', a: `Covered by the ${p.brand} manufacturer warranty against defects. Contact us and we help you with the claim.` },
+    { q: 'Bulk & Project Pricing', a: 'Buying in quantity or for a project? Send us your list on WhatsApp or through Request a quote and we reply with a written quotation.' },
   ];
 }
 
@@ -301,8 +307,8 @@ function productDetail(p) {
     reviewsCount: p.reviews,
     specList: parseSpecs(p.specs),
     adminDescription: adminDesc,
-    description: adminDesc || `Genuine ${p.brand} ${p.name.replace(p.brand + ' ', '')} — ${p.spec}. Supplied directly from authorised-distributor stock with full traceability and datasheet. Engineered for reliable industrial duty and ready for same-day dispatch from our Kampala warehouse.`,
-    highlights: ['Secure Checkout', 'Free Fast Shipping', '30-Day Money-Back Guarantee'],
+    description: adminDesc || `Genuine ${p.brand} ${p.name.replace(p.brand + ' ', '')} — ${p.spec}. Ask us for the datasheet, availability and delivery time.`,
+    highlights: ['Pay at our store', 'Pay on delivery', 'Advance payment'],
     reviews: productReviews(p),
     faqs: productFaqs(p),
     relatedIds: relatedFor(p),

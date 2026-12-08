@@ -339,7 +339,7 @@
     });
     return (
       <Overlay width={1080} onClose={() => ModalStore.close()}>
-        <ModalHead title="Catalogue" sub={`${PRODUCTS.length} products · authorised distributor stock`} onClose={() => ModalStore.close()}>
+        <ModalHead title="Catalogue" sub={`${PRODUCTS.length} products · pay at our store, on delivery or in advance`} onClose={() => ModalStore.close()}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: 320, height: 42, border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '0 12px', background: '#fff' }}>
             <Icon name="search" size={18} color={T.sub} />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, SKU or category…"
@@ -751,7 +751,7 @@
         message, inquiry_id: rec ? rec.id : '',
       });
       ModalStore.close();
-      ToastStore.push(`Thanks ${name.split(' ')[0]} — our sourcing desk replies with a locked quote within 24h.${AuthStore.isLoggedIn() ? ' Replies appear under Account → My Inquiries.' : ''}`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
+      ToastStore.push(`Thanks ${name.split(' ')[0]} — our team replies with a written quotation, usually within 24 hours.${AuthStore.isLoggedIn() ? ' Replies appear under Account → My Inquiries.' : ''}`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
     };
     const fld = { width: '100%', border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '12px 14px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff', boxSizing: 'border-box' };
     const lbl = { fontSize: 13, fontWeight: 800, color: T.ink, marginBottom: 7, display: 'block' };
@@ -1110,9 +1110,8 @@
   function BuyNowBtn({ p }) {
     const onClick = (e) => {
       e.stopPropagation();
-      CartStore.add(p.id);
-      ModalStore.close();
-      ToastStore.push(`${p.name} — checkout simulated. Our desk will confirm payment.`, { title: 'Purchase started', icon: 'check', tone: 'ok' });
+      if (!CartStore.has(p.id)) CartStore.add(p.id);
+      ModalStore.open('cart');
     };
     return (
       <button onClick={onClick}
@@ -1216,9 +1215,10 @@
               <div style={{ fontSize: 12, fontWeight: 800, color: T.blue, letterSpacing: 0.5, textTransform: 'uppercase' }}>{p.brand}</div>
               <div style={{ fontSize: 27, fontWeight: 800, color: T.ink, letterSpacing: -0.6, lineHeight: 1.15, margin: '6px 0 10px' }}>{p.name}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-                <Stars value={p.rating} size={17} />
+                {p.reviews.length > 0 && <React.Fragment><Stars value={p.rating} size={17} />
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>{p.rating}</span>
-                <span style={{ fontSize: 13.5, fontWeight: 600, color: T.sub }}>· {p.reviewsCount} reviews</span>
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: T.sub }}>· {p.reviewsCount} reviews</span></React.Fragment>}
+                <span style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>SKU {p.sku}</span>
                 <span style={{ fontSize: 12.5, fontWeight: 800, color: T.green, background: '#E5F4EC', padding: '3px 9px', borderRadius: 999, marginLeft: 4 }}>{p.stock}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, marginBottom: 16 }}>
@@ -1238,7 +1238,7 @@
                 </div>
               )}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 20 }}>
-                {[['lock', 'Secure Checkout'], ['truck', 'Free Fast Shipping'], ['rotate', '30-Day Money-Back']].map(([ic, label]) => (
+                {[['pin', 'Pay at our store'], ['truck', 'Pay on delivery'], ['shield', 'Advance payment']].map(([ic, label]) => (
                   <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 8, background: T.surface, border: `1px solid ${T.line}`, borderRadius: 10, padding: '9px 13px' }}>
                     <Icon name={ic} size={17} color={T.blue} stroke={1.8} />
                     <span style={{ fontSize: 12.5, fontWeight: 800, color: T.ink }}>{label}</span>
@@ -1274,8 +1274,8 @@
             </div>
           </div>
 
-          {/* reviews */}
-          <div style={{ padding: '24px 24px 8px' }}>
+          {/* reviews (real ones only) */}
+          {p.reviews.length > 0 && <div style={{ padding: '24px 24px 8px' }}>
             <div style={{ fontSize: 18, fontWeight: 800, color: T.ink, letterSpacing: -0.4, marginBottom: 14 }}>Customer Reviews</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               {p.reviews.map((r, i) => (
@@ -1292,7 +1292,7 @@
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* faqs */}
           <div style={{ padding: '20px 24px 8px' }}>
@@ -1499,10 +1499,10 @@
     }, [scrollTo]);
 
     const stats = [
-      ['clock', '17+', 'Years of experience'],
-      ['package', '12,000+', 'Projects delivered'],
-      ['user', '8,500+', 'Satisfied clients'],
-      ['shield', '24', 'Awards & certifications'],
+      ['package', String(PRODUCTS.length), 'Products listed'],
+      ['panel', 'Built to order', 'Distribution & control panels'],
+      ['pin', 'Store · delivery', 'Collect or we deliver'],
+      ['clock', 'Mon–Sat', 'Engineer support'],
     ];
 
     const MailIcon = () => (
@@ -1526,9 +1526,9 @@
           <div style={{ position: 'relative', overflow: 'hidden', background: `linear-gradient(115deg, ${T.ink}, #16284A)`, color: '#fff', padding: '34px 32px' }}>
             <div style={{ position: 'absolute', right: -40, top: -50, width: 240, height: 240, borderRadius: '50%', background: 'rgba(255,176,32,.12)' }} />
             <div style={{ position: 'relative', zIndex: 1 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,176,32,.2)', color: T.amber, fontSize: 11.5, fontWeight: 800, letterSpacing: 0.3, padding: '5px 11px', borderRadius: 999, textTransform: 'uppercase', marginBottom: 16 }}>Authorised distributor · Since 2009</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,176,32,.2)', color: T.amber, fontSize: 11.5, fontWeight: 800, letterSpacing: 0.3, padding: '5px 11px', borderRadius: 999, textTransform: 'uppercase', marginBottom: 16 }}>Kavo Grid (U) Ltd · Kampala</span>
               <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.7, lineHeight: 1.14, maxWidth: 560 }}>Powering Uganda's projects with genuine components.</div>
-              <div style={{ fontSize: 15, color: 'rgba(255,255,255,.82)', margin: '14px 0 0', maxWidth: 600, lineHeight: 1.6 }}>KAVO is Uganda's electrical supply marketplace — stocking authorised ABB, Schneider, Siemens and more for industrial, mechanical and domestic projects. From a single breaker to a full panel build, our engineers and sourcing desk keep your job moving with same-day Kampala dispatch and quotes in UGX, USD or EUR.</div>
+              <div style={{ fontSize: 15, color: 'rgba(255,255,255,.82)', margin: '14px 0 0', maxWidth: 600, lineHeight: 1.6 }}>KAVO Grid supplies Schneider, ABB, Eaton, Siemens and more for industrial, mechanical and domestic projects. From a single breaker to a full panel build, our engineers and sourcing desk keep your job moving with same-day Kampala dispatch and quotes in UGX, USD or EUR.</div>
             </div>
           </div>
 
@@ -1609,8 +1609,8 @@
     { h: '2. Definitions', b: ['"Company", "We", "Us", "Our" — refers to KAVO.', '"Customer", "You", "Your" — refers to the user of our website and purchaser of goods.', '"Goods" — refers to the products advertised on our website.', '"Website" — refers to the KAVO online store.'] },
     { h: '3. Eligibility', b: ['By using our website and placing an order, you confirm that you are at least 18 years old and legally capable of entering into binding contracts.'] },
     { h: '4. Account Registration', b: ['You may be required to create an account to place orders.', 'You are responsible for maintaining the confidentiality of your account credentials.', 'You agree to provide accurate, complete, and up-to-date information.', 'We reserve the right to suspend or terminate accounts that violate these terms.'] },
-    { h: '5. Orders and Pricing', b: ['All orders are subject to acceptance and availability.', 'Prices are listed in the currency selected at checkout and are inclusive of applicable taxes unless stated otherwise.', 'We reserve the right to modify prices at any time without prior notice.', 'Once an order is placed, you will receive an order confirmation via email.', 'We reserve the right to cancel or refuse any order at our discretion.'] },
-    { h: '6. Payment Terms', b: ['We accept payments via MoMo, credit/debit cards, and trade terms as displayed on our website.', 'Payment must be made in full before goods are dispatched.', 'You agree to provide valid payment details and authorize us to charge the total order amount.'] },
+    { h: '5. Orders and Pricing', b: ['All orders are subject to acceptance and availability.', 'Prices are shown in Uganda shillings. A written quotation or invoice states the final amount, including any taxes and delivery.', 'We reserve the right to modify prices at any time without prior notice.', 'Once an order is placed, you will receive an order confirmation via email.', 'We reserve the right to cancel or refuse any order at our discretion.'] },
+    { h: '6. Payment Terms', b: ['You can pay at our store, pay on delivery, or pay in advance by mobile money or bank transfer before delivery.', 'Imported and made-to-order items are paid in advance or at our store before we order them.', 'Advance payments are confirmed by our team before goods are released.'] },
     { h: '7. Shipping and Delivery', b: ['Delivery timelines will be confirmed upon order placement.', 'We ship to the address provided by you during checkout.', 'Risk of loss or damage to goods passes to you upon delivery.', 'We are not liable for delays caused by circumstances beyond our reasonable control.'] },
     { h: '8. Returns and Refunds', b: ['If you are not satisfied with your purchase, please contact us within 14 days of receipt.', 'Goods must be returned in their original condition and packaging.', 'Refunds will be processed using the original payment method.', 'Custom or special-order items may not be eligible for return.'] },
     { h: '9. Intellectual Property', b: ['All content on our website, including logos, text, images, and designs, is the property of KAVO.', 'You may not reproduce, distribute, or use any content without our prior written consent.'] },
@@ -1652,7 +1652,8 @@
   // administrator verifies them; pay-on-delivery orders go straight to
   // awaiting arrival.
   const ugxFmt = (n) => 'USh ' + Math.round(n || 0).toLocaleString('en-US');
-  const MERCHANT = 'KAVO';
+  const MERCHANT = 'KAVO Grid';
+  const STORE_ADDRESS = 'Plot 14, Industrial Area, Kampala';
   const PAY_TO_NUMBER = '+256764250125';
   const termOf = (p) => (p && p.payment_terms) || 'Advance Payment';
 
@@ -1696,44 +1697,38 @@
     const importFees = cart.importFees();
     // Delivery fee is now location-based: charged for Kampala, arranged for outside.
     const address = resolveClientAddress(AuthStore.get());
-    const deliveryArea = detectDeliveryArea(address);
     const hasAddress = !!String(address || '').trim();
     const delCfg = getDeliveryCfg();
-    const deliveryFee = deliveryAmount(deliveryArea);
-    const grandTotal = subtotal + importFees + deliveryFee;
     const [phase, setPhase] = React.useState('confirm'); // confirm | success
-    const [amount, setAmount] = React.useState(grandTotal);
     const [orderId, setOrderId] = React.useState(null);
+    // v29: three ways to pay. Imported and made-to-order items are paid before we order them.
+    const special = rows.map((r) => PRODUCTS.find((x) => x.id === r.id) || {}).filter((p) => p.imported === true || p.featured === true);
+    const [method, setMethod] = React.useState(special.length ? 'Pay in Store' : 'On Delivery');
+    const pickup = method === 'Pay in Store';
+    const deliveryArea = pickup ? 'pickup' : detectDeliveryArea(address);
+    const deliveryFee = pickup ? 0 : deliveryAmount(deliveryArea);
+    const grandTotal = subtotal + importFees + deliveryFee;
+    const [amount, setAmount] = React.useState(grandTotal);
+    const [finalTotal, setFinalTotal] = React.useState(grandTotal);
 
-    // ── Payment options allowed by the products in the cart ──
-    const cartTerms = rows.map((r) => {
-      const p = PRODUCTS.find((x) => x.id === r.id) || {};
-      return { term: termOf(p), pct: Number(p.deposit_pct) || 50, name: p.name || r.id };
-    });
-    const allOnDelivery = cartTerms.length > 0 && cartTerms.every((x) => x.term === 'On Delivery');
-    const depositItems = cartTerms.filter((x) => x.term === 'Deposit Payment');
-    const allowDeposit = cartTerms.length > 0 && depositItems.length > 0 && cartTerms.every((x) => x.term === 'Deposit Payment' || x.term === 'On Delivery');
-    const depositPct = depositItems.length ? Math.max.apply(null, depositItems.map((x) => x.pct)) : 50;
-    const depositAmount = Math.round((grandTotal * depositPct) / 100);
-    const prepayItems = cartTerms.filter((x) => x.term !== 'On Delivery');
     const options = [
-      allOnDelivery ? { key: 'On Delivery', title: 'Payment on delivery', desc: 'Pay the full amount when your order arrives. Nothing to pay now.', due: 0, badge: 'No payment now' } : null,
-      allowDeposit ? { key: 'Deposit Payment', title: `Deposit now · ${depositPct}%`, desc: `Pay ${ugxFmt(depositAmount)} now and settle the balance of ${ugxFmt(grandTotal - depositAmount)} on delivery.`, due: depositAmount } : null,
-      { key: 'Advance Payment', title: 'Advance payment', desc: 'Pay in full now. Your order is dispatched once our team verifies the payment.', due: grandTotal },
+      { key: 'Pay in Store', title: 'Pay at our store', desc: `Collect and pay at ${STORE_ADDRESS}. No delivery fee.`, due: 0, badge: 'Collect' },
+      special.length ? null : { key: 'On Delivery', title: 'Pay on delivery', desc: 'Pay the full amount when your order arrives. Nothing to pay now.', due: 0, badge: 'No payment now' },
+      { key: 'Advance Payment', title: 'Advance payment before delivery', desc: 'Pay by mobile money or bank transfer. We deliver once our team confirms the payment.', due: grandTotal },
     ].filter(Boolean);
-    const [method, setMethod] = React.useState(options.length ? options[0].key : 'Advance Payment');
-    const sel = options.find((o) => o.key === method) || options[0] || { key: 'Advance Payment', due: grandTotal };
+    const sel = options.find((o) => o.key === method) || options[0];
     const dueNow = sel.due;
     const balanceDue = grandTotal - dueNow;
 
     const finalize = () => {
       const items = cart.get().map((r) => ({ id: r.id, qty: r.qty }));
-      const label = sel.key === 'On Delivery' ? 'Payment on Delivery' : sel.key === 'Deposit Payment' ? `Deposit (${depositPct}%)` : 'Advance Payment';
+      const label = sel.key === 'On Delivery' ? 'Payment on Delivery' : sel.key === 'Pay in Store' ? 'Pay at our store' : 'Advance Payment';
       const order = window.placeCustomerOrder
-        ? window.placeCustomerOrder({ user: AuthStore.get(), items, payment: label, paymentTerms: sel.key, amountDueNow: dueNow, balanceDue, importFees: cart.importFees(), transportFee: deliveryFee, deliveryArea, deliveryAddress: address })
+        ? window.placeCustomerOrder({ user: AuthStore.get(), items, payment: label, paymentTerms: sel.key, amountDueNow: dueNow, balanceDue, importFees: cart.importFees(), transportFee: deliveryFee, deliveryArea, deliveryAddress: pickup ? ('Collect from KAVO Grid store, ' + STORE_ADDRESS) : address })
         : null;
       setOrderId(order ? order.id : null);
       setAmount(dueNow);
+      setFinalTotal(order && order.total != null ? order.total : grandTotal);
       // Notify the admin inbox of the new order (non-blocking).
       if (order) {
         const itemsSummary = (order.items || []).map((it) => `${it.qty}× ${it.name}`).join(', ');
@@ -1751,10 +1746,10 @@
       cart.clear();
       setPhase('success');
       ToastStore.push(
-        sel.key === 'On Delivery'
-          ? 'Order confirmed — payment is collected on delivery.'
-          : 'Payment submitted — our team will verify it shortly.',
-        { title: sel.key === 'On Delivery' ? 'Order confirmed' : 'Payment submitted', icon: 'check', tone: 'ok' });
+        sel.key === 'On Delivery' ? 'Order confirmed — payment is collected on delivery.'
+          : sel.key === 'Pay in Store' ? 'Order confirmed — pay when you collect it at our store.'
+          : 'Order placed — send your payment and our team will confirm it.',
+        { title: sel.key === 'Advance Payment' ? 'Order placed' : 'Order confirmed', icon: 'check', tone: 'ok' });
     };
 
     const placeOrder = () => {
@@ -1802,7 +1797,7 @@
                 <div style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 14, padding: '14px 16px', marginBottom: 16 }}>
                   {lblRow('Subtotal', <AnimatedPrice ugx={subtotal} style={{ fontSize: 14, fontWeight: 800, color: T.ink }} />)}
                   {importFees > 0 && lblRow('Import fees', <AnimatedPrice ugx={importFees} style={{ fontSize: 14, fontWeight: 800, color: T.ink }} />)}
-                  {delCfg.show && (deliveryFee > 0
+                  {pickup ? lblRow('Collection', <span style={{ fontSize: 13.5, fontWeight: 800, color: T.green }}>At our store · no fee</span>) : delCfg.show && (deliveryFee > 0
                     ? lblRow('Delivery Fee', <AnimatedPrice ugx={deliveryFee} style={{ fontSize: 14, fontWeight: 800, color: T.ink }} />)
                     : lblRow('Delivery', <span style={{ fontSize: 13.5, fontWeight: 800, color: T.amberInk }}>To be arranged</span>))}
                   <div style={{ borderTop: `1px solid ${T.line}`, margin: '12px 0 0', paddingTop: 12 }}>
@@ -1810,7 +1805,7 @@
                   </div>
                 </div>
 
-                {delCfg.show && deliveryArea === 'outside' && delCfg.scope === 'kampala' && (
+                {!pickup && delCfg.show && deliveryArea === 'outside' && delCfg.scope === 'kampala' && (
                   <div style={{ border: `1.5px solid ${T.amber}`, background: '#FFF8EC', borderRadius: 14, padding: '15px 16px', marginBottom: 16 }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 12 }}>
                       <Icon name="truck" size={19} color={T.amberInk} stroke={1.9} />
@@ -1824,7 +1819,7 @@
                   </div>
                 )}
 
-                <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 8 }}>Payment terms</div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 8 }}>How would you like to pay?</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {options.map((o) => {
                     const on = o.key === method;
@@ -1844,16 +1839,16 @@
                     );
                   })}
                 </div>
-                {!allOnDelivery && prepayItems.length > 0 && cartTerms.length > prepayItems.length && (
+                {special.length > 0 && (
                   <div style={{ fontSize: 12, fontWeight: 700, color: T.sub, lineHeight: 1.5, marginTop: 10 }}>
-                    Payment on delivery is unavailable because {prepayItems.length} item{prepayItems.length === 1 ? '' : 's'} in this cart require payment before dispatch.
+                    Pay on delivery isn't available because {special.length === 1 ? special[0].name + ' is' : special.length + ' items are'} imported or made to order: we pay our supplier before ordering.
                   </div>
                 )}
                 {dueNow > 0 && (
                   <div style={{ border: `1px solid ${T.line}`, background: T.surface, borderRadius: 12, padding: '13px 15px', marginTop: 12 }}>
                     <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 7 }}>How to pay</div>
                     <div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub, lineHeight: 1.55 }}>
-                      Send <strong style={{ color: T.ink }}>{ugxFmt(dueNow)}</strong> to <strong style={{ color: T.ink, fontVariantNumeric: 'tabular-nums' }}>{PAY_TO_NUMBER}</strong> ({MERCHANT}) by mobile money or bank transfer, quoting your order number. Our team verifies the payment before dispatch.
+                      Send <strong style={{ color: T.ink }}>{ugxFmt(dueNow)}</strong> by mobile money to <strong style={{ color: T.ink, fontVariantNumeric: 'tabular-nums' }}>{PAY_TO_NUMBER}</strong> ({MERCHANT}), or ask us on WhatsApp for bank details. Quote your order number. We deliver once our team confirms the payment.
                     </div>
                   </div>
                 )}
@@ -1863,14 +1858,14 @@
           <div style={{ flex: '0 0 auto', borderTop: `1px solid ${T.line}`, padding: '16px 22px', display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
             <button onClick={() => ModalStore.open('cart')} style={{ border: `1.5px solid ${T.line}`, background: '#fff', color: T.ink, padding: '12px 20px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F }}>Back to cart</button>
             <button onClick={placeOrder} disabled={rows.length === 0} style={{ border: 'none', background: rows.length === 0 ? T.line : T.blue, color: '#fff', padding: '12px 22px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: rows.length === 0 ? 'default' : 'pointer', fontFamily: F, display: 'inline-flex', alignItems: 'center', gap: 8, boxShadow: rows.length === 0 ? 'none' : '0 6px 16px rgba(20,87,230,.3)' }}>
-              {sel.key === 'On Delivery' ? `Place order · ${ugxFmt(grandTotal)} on delivery` : `Place order · pay ${ugxFmt(dueNow)}`}</button>
+              {sel.key === 'On Delivery' ? `Place order · ${ugxFmt(grandTotal)} on delivery` : sel.key === 'Pay in Store' ? `Place order · ${ugxFmt(grandTotal)} at our store` : `Place order · pay ${ugxFmt(dueNow)}`}</button>
           </div>
         </Overlay>
       );
     }
 
     // ── Step: Success ──
-    const onDelivery = sel.key === 'On Delivery';
+    const onDelivery = sel.key === 'On Delivery' || sel.key === 'Pay in Store';
     return (
       <Overlay width={440} onClose={() => ModalStore.close()}>
         <ModalHead title="Order received" sub="Thank you for your purchase" onClose={() => ModalStore.close()} />
@@ -1880,20 +1875,20 @@
           <div style={{ fontSize: 19, fontWeight: 800, color: T.ink }}>{onDelivery ? 'Order confirmed' : 'Order placed'}</div>
           <div style={{ fontSize: 13.5, fontWeight: 600, color: T.sub, margin: '8px 0 4px', lineHeight: 1.55 }}>
             {onDelivery
-              ? <React.Fragment>Nothing to pay now. <strong style={{ color: T.ink }}>{ugxFmt(grandTotal)}</strong> is collected when your order arrives.</React.Fragment>
-              : <React.Fragment>Your payment of <strong style={{ color: T.ink }}>{ugxFmt(amount)}</strong> has been submitted{balanceDue > 0 ? <React.Fragment>, with a balance of <strong style={{ color: T.ink }}>{ugxFmt(balanceDue)}</strong> due on delivery</React.Fragment> : null}.</React.Fragment>}</div>
+              ? <React.Fragment>Nothing to pay now. <strong style={{ color: T.ink }}>{ugxFmt(finalTotal)}</strong> is paid {pickup ? <React.Fragment>when you collect it at <strong style={{ color: T.ink }}>{STORE_ADDRESS}</strong></React.Fragment> : 'when your order arrives'}.</React.Fragment>
+              : <React.Fragment>Please send <strong style={{ color: T.ink }}>{ugxFmt(amount)}</strong> by mobile money to <strong style={{ color: T.ink }}>{PAY_TO_NUMBER}</strong>, quoting your order number{balanceDue > 0 ? <React.Fragment>, with a balance of <strong style={{ color: T.ink }}>{ugxFmt(balanceDue)}</strong> due on delivery</React.Fragment> : null}.</React.Fragment>}</div>
           {orderId && <div style={{ fontSize: 13.5, fontWeight: 800, color: T.blue, fontVariantNumeric: 'tabular-nums', marginBottom: 4 }}>Order {orderId}</div>}
           {onDelivery ? (
             <React.Fragment>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 800, color: T.green, background: T.green + '1a', padding: '7px 13px', borderRadius: 999, margin: '6px 0 10px' }}>
-                <Icon name="truck" size={15} color={T.green} stroke={2.2} /> Waiting on arrival</div>
+                <Icon name={pickup ? 'pin' : 'truck'} size={15} color={T.green} stroke={2.2} /> {pickup ? 'We will call you when it is ready' : 'Waiting on arrival'}</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub, lineHeight: 1.55, margin: '0 0 4px' }}>
-                Your order goes straight into fulfilment. Payment is confirmed by our team on delivery.</div>
+                {pickup ? 'Bring your order number when you come to collect.' : 'Your order goes straight into fulfilment. Payment is confirmed by our team on delivery.'}</div>
             </React.Fragment>
           ) : (
             <React.Fragment>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 800, color: T.amberInk, background: '#FFF4DC', padding: '7px 13px', borderRadius: 999, margin: '6px 0 10px' }}>
-                <Icon name="shield" size={15} color={T.amberInk} stroke={2.2} /> Awaiting verification by our team</div>
+                <Icon name="shield" size={15} color={T.amberInk} stroke={2.2} /> Waiting for your payment</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub, lineHeight: 1.55, margin: '0 0 4px' }}>
                 Your order will show <strong style={{ color: T.ink }}>Pending</strong> until an administrator confirms the payment.</div>
             </React.Fragment>
