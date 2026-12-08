@@ -309,29 +309,10 @@
             </Field>
           )}
 
-          <div style={{ gridColumn: '1 / -1' }}>
-            <label style={window.A_lbl}>Payment terms<span style={{ color: T.sub, fontWeight: 600 }}> · decides how the client pays for this item at checkout</span></label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-              {A_PAYMENT_TERMS.map((t) => {
-                const on = (f.payment_terms || 'Advance Payment') === t;
-                return (
-                  <label key={t} onClick={() => setF((s) => ({ ...s, payment_terms: t }))} style={{ display: 'flex', gap: 10, padding: '12px 14px', border: `1.5px solid ${on ? T.blue : T.line}`, borderRadius: 12, cursor: 'pointer', background: on ? T.blueWash : '#fff' }}>
-                    <span style={{ width: 20, height: 20, borderRadius: 999, border: `2px solid ${on ? T.blue : T.line}`, background: on ? T.blue : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>{on && <Icon name="check" size={12} color="#fff" stroke={3} />}</span>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>{t}</div>
-                      <div style={{ fontSize: 11.5, fontWeight: 600, color: T.sub, lineHeight: 1.45, marginTop: 2 }}>{TERM_NOTE[t]}</div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+          <div style={{ gridColumn: '1 / -1', background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: '12px 14px' }}>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>How customers pay</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: T.sub, lineHeight: 1.5, marginTop: 3 }}>On the website customers choose: pay at our store, pay on delivery, or advance payment before delivery. Items marked Imported or Customised can only be paid at the store or in advance.</div>
           </div>
-
-          {f.payment_terms === 'Deposit Payment' && (
-            <Field label="Deposit (% of order total)" hint="balance collected on delivery" full>
-              <Input type="number" min="1" max="100" value={f.deposit_pct} onChange={set('deposit_pct')} placeholder="50" />
-            </Field>
-          )}
 
           <div style={{ gridColumn: '1 / -1' }}>
             <label onClick={() => setF((s) => ({ ...s, featured: !s.featured }))} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '12px 14px', border: `1.5px solid ${f.featured ? T.blue : T.line}`, borderRadius: 12, cursor: 'pointer', background: f.featured ? T.blueWash : '#fff' }}>
@@ -375,7 +356,7 @@
 
     const columns = [
       { label: 'Product' }, { label: 'SKU' }, { label: 'Category' },
-      { label: 'Price', align: 'right' }, { label: 'Stock', align: 'center' }, { label: 'Home Bested', align: 'center' }, { label: 'Imported', align: 'center' }, { label: 'Payment Terms' }, { label: 'Tags' }, { label: '', align: 'right', width: 96 },
+      { label: 'Price', align: 'right' }, { label: 'Stock', align: 'center' }, { label: 'Home Bested', align: 'center' }, { label: 'Imported', align: 'center' }, { label: 'Pay on delivery' }, { label: 'Tags' }, { label: '', align: 'right', width: 96 },
     ];
 
     return (
@@ -438,16 +419,9 @@
                     </div>
                   </Td>
                   <Td>
-                    {(() => {
-                      const t = p.payment_terms || 'Advance Payment';
-                      const tone = TERM_TONE[t] || TERM_TONE['Advance Payment'];
-                      return (
-                        <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 3 }}>
-                          <span style={{ fontSize: 11.5, fontWeight: 800, color: tone.fg, background: tone.bg, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{t}</span>
-                          {t === 'Deposit Payment' && <span style={{ fontSize: 11, fontWeight: 700, color: T.sub, paddingLeft: 2 }}>{Number(p.deposit_pct) || 50}% up front</span>}
-                        </div>
-                      );
-                    })()}
+                    {(p.imported || p.featured)
+                      ? <span style={{ fontSize: 11.5, fontWeight: 800, color: T.amberInk, background: '#FFF3DC', padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>No · store or advance</span>
+                      : <span style={{ fontSize: 11.5, fontWeight: 800, color: T.green, background: T.greenWash, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>Yes</span>}
                   </Td>
                   <Td>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, maxWidth: 180 }}>

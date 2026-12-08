@@ -267,7 +267,7 @@
               {payStatus && (
                 <div style={{ marginTop: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: payStatus === 'Verified' ? T.green : (payOnDelivery ? T.blueDk : T.amberInk), background: payStatus === 'Verified' ? T.greenWash : (payOnDelivery ? T.blueWash : '#FFF4DC'), padding: '3px 9px', borderRadius: 999, whiteSpace: 'nowrap' }}>
-                    {payStatus === 'Verified' ? (payOnDelivery ? 'Collected' : 'Verified') : (payOnDelivery ? 'Payable on delivery' : 'Awaiting verification')}</span>
+                    {payStatus === 'Verified' ? (payOnDelivery ? 'Collected' : 'Verified') : (o.payInStore ? 'Payable at our store' : payOnDelivery ? 'Payable on delivery' : 'Awaiting verification')}</span>
                 </div>
               )}
             </div>

@@ -250,7 +250,10 @@
   const SEED_VERSION = 'tronic-2026-06';
   function seedIfEmpty() {
     const curProducts = localStorage.getItem(KEYS.products);
-    if (!curProducts) {
+    // v29: on the live site the catalogue comes only from the database; the demo
+    // catalogue below is for offline previews and must never reach the shop.
+    const offline = location.protocol === 'file:';
+    if (!offline) { /* nothing to seed */ } else if (!curProducts) {
       write(KEYS.products, SEED_PRODUCTS_ALL);
     } else if (localStorage.getItem('pps_products_v') !== SEED_VERSION) {
       // Additive merge: append any seed items (by SKU) the stored catalogue is
