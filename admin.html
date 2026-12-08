@@ -138,6 +138,34 @@
   @media print{ .pd{padding:0;max-width:none} .pd-page{break-after:page;page-break-after:always} .pd-page:last-child{break-after:auto;page-break-after:auto} }
 </style>
 
+<!-- v34: professional print polish for quotations and delivery notes / LPOs.
+     Colours always print (dark table headers and totals no longer vanish when
+     "Background graphics" is off), product names are bold, headers repeat on
+     every page and rows never split across pages. -->
+<style id="pps-print-polish">
+  .pq, .pd, #pps-print-root { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pq, .pd { border-top: 5px solid #1457E6; }
+  .pq { padding-top: 24px; }
+  @media print { .pq, .pd { padding-top: 12px !important; } .pq-sign { margin-top: 20px; } .pq-foot { margin-top: 14px; } .pq-bottom { margin-top: 16px; } .pq-cohead { line-height: 1.55; } .pq-titlebar { margin-top: 14px; } .pq-meta { margin-top: 14px; } table.pq-items { margin-top: 16px; } table.pq-items td { padding-top: 7px; padding-bottom: 7px; } }
+  table.pq-items td.mono { width: 17%; }
+  table.pq-items td.pn { width: 36%; }
+  table.pd-items td.mono { width: 24%; }
+  .pq-title, .pd-title { color: #0B1A33; letter-spacing: 4px; }
+  .pq-title::after, .pd-title::after { content: ''; display: block; width: 46px; height: 4px; border-radius: 2px; background: #1457E6; margin-top: 7px; }
+  .pq-num, .pd-num { border: 1.5px solid #0B1A33; border-radius: 6px; padding: 5px 12px; display: inline-block; }
+  .pq-num span { color: #5A6B85; }
+  table.pq-items thead, table.pd-items thead { display: table-header-group; }
+  table.pq-items tr, table.pd-items tr { break-inside: avoid; page-break-inside: avoid; }
+  table.pq-items tbody tr:last-child td, table.pd-items tbody tr:last-child td { border-bottom: 2px solid #0B1A33; }
+  table.pq-items td.pn, table.pd-items td.pn { font-weight: 800; color: #0B1A33; font-size: 12.5px; }
+  table.pd-items td.pn { font-size: 12px; }
+  table.pq-items .mono, table.pd-items .mono { font-weight: 600; color: #3A4A66; font-size: 11px; }
+  .pq-totals, .pd-totals { border-color: #D3DBE8; }
+  .pq-bottom, .pq-sign, .pd-bottom, .pd-sign, .pd-terms { break-inside: avoid; page-break-inside: avoid; }
+  .pq-foot, .pd-foot { border-top: 2px solid #0B1A33; }
+  .pd-copy { color: #1457E6; }
+</style>
+
 
 <!-- EmailJS browser SDK — sends the password-reset email directly from the page (no backend). -->
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
