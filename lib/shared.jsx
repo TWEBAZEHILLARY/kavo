@@ -214,7 +214,8 @@ function loadProducts() {
           const spec = p.spec || (p.specs || '').split('\n')
             .map((l) => l.split(':').slice(1).join(':').trim()).filter(Boolean).slice(0, 3).join(' · ');
           const n = Number(p.stock);
-          const stock = isNaN(n) ? (p.stock || 'In stock') : (n > 5 ? 'In stock' : n > 0 ? 'Low stock' : 'Out of stock');
+          // v32: imported goods with no local stock are ordered in for the client, not "out of stock".
+          const stock = isNaN(n) ? (p.stock || 'In stock') : (n > 5 ? 'In stock' : n > 0 ? 'Low stock' : (p.imported ? 'Available on order' : 'Out of stock'));
           return {
             ...p, ugx, was: ugx == null ? null : was, priceOnRequest: ugx == null, cat: ((p.cat || p.category) === 'Automation' ? 'Tech' : (p.cat || p.category)), icon: p.icon || 'box',
             brand: p.brand || 'KAVO', rating: p.rating || 4.5, reviews: p.reviews || 0,
