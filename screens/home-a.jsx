@@ -44,9 +44,9 @@
         <div style={{ padding: '13px 14px 15px', display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.4, textTransform: 'uppercase' }}>{p.brand}</div>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '5px 0 8px', minHeight: 37 }}>{p.name}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+          {p.reviews > 0 ? <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
             <Stars value={p.rating} size={13} /><span style={{ fontSize: 12, color: T.sub, fontWeight: 600 }}>{p.rating} ({p.reviews})</span>
-          </div>
+          </div> : <div style={{ fontSize: 12, color: T.sub, fontWeight: 700, marginBottom: 10 }}>{p.sku}</div>}
           <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
             <div>
               <AnimatedPrice ugx={p.ugx} style={{ fontSize: 18, fontWeight: 800, color: T.ink }} />
@@ -198,7 +198,7 @@
           <div className="ka-search-cat" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px', borderRight: `1px solid ${T.line}`, fontSize: 14, fontWeight: 700, color: T.ink, height: '100%' }}>
             All <Icon name="chevronDown" size={15} color={T.sub} /></div>
           <input className="ka-search-input" aria-label="Search products" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }} onFocus={() => q && setOpen(true)} onKeyDown={onKey}
-            placeholder="Search 18,000+ products, brands and part numbers…" style={{ flex: 1, border: 'none', outline: 'none', fontSize: 14.5, padding: '0 16px', fontFamily: F, color: T.ink, background: 'transparent' }} />
+            placeholder={`Search ${PRODUCTS.length} products, brands and part numbers…`} style={{ flex: 1, border: 'none', outline: 'none', fontSize: 14.5, padding: '0 16px', fontFamily: F, color: T.ink, background: 'transparent' }} />
           <div className="ka-search-extra" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', color: T.sub }}>
             <Icon name="mic" size={19} /><Icon name="camera" size={19} /></div>
           <button className="ka-search-btn" aria-label="Search" onClick={() => results[0] && choose(results[0])} style={{ height: '100%', border: 'none', background: T.blue, color: '#fff', padding: '0 22px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
@@ -422,7 +422,7 @@
         <div className="ka-topbar" style={{ background: T.ink, color: '#fff', fontSize: 13, fontWeight: 600 }}>
           <div className="ka-gut ka-topbar-row" style={{ padding: '0 40px', height: 42, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div className="ka-topbar-msg" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'rgba(255,255,255,.85)' }}>
-              <Icon name="truck" size={16} color={T.amber} /> Free delivery in Kampala on orders over <span style={{ color: '#fff' }}>USh&nbsp;500,000</span>
+              <Icon name="truck" size={16} color={T.amber} /> Pay at our store, on delivery <span style={{ color: '#fff' }}>or in advance</span>
             </div>
             <div className="ka-topbar-tools" style={{ display: 'flex', alignItems: 'center', gap: 18, color: 'rgba(255,255,255,.85)' }}>
               <CurrencySwitch theme={curTheme} size="sm" />
@@ -477,7 +477,7 @@
             <div className="ka-banner-deco" style={{ position: 'absolute', right: 60, bottom: -60, width: 220, height: 220, borderRadius: '50%', background: 'rgba(255,176,32,.16)' }} />
             <Pill bg="rgba(255,255,255,.16)" color="#fff" style={{ alignSelf: 'flex-start', marginBottom: 16, position: 'relative', zIndex: 2, ...heroBlur }}>Industrial Supply, Delivered</Pill>
             <div className="ka-hero-h1" style={{ fontSize: 54, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1.4, maxWidth: 620, position: 'relative', zIndex: 2, ...heroBlur }}>Every component your project runs on.</div>
-            <div className="ka-hero-sub" style={{ fontSize: 19, color: 'rgba(255,255,255,.85)', margin: '16px 0 30px', maxWidth: 560, lineHeight: 1.5, position: 'relative', zIndex: 2, ...heroBlur, transitionDelay: heroVideo ? '.15s' : '0s' }}>Genuine ABB, Schneider & Siemens stock — priced in UGX, USD or EUR with same-day Kampala dispatch.</div>
+            <div className="ka-hero-sub" style={{ fontSize: 19, color: 'rgba(255,255,255,.85)', margin: '16px 0 30px', maxWidth: 560, lineHeight: 1.5, position: 'relative', zIndex: 2, ...heroBlur, transitionDelay: heroVideo ? '.15s' : '0s' }}>Breakers, contactors, control gear, lighting and solar. Pay at our store, on delivery or in advance.</div>
             <div className="ka-hero-ctas" style={{ display: 'flex', gap: 12, position: 'relative', zIndex: 4 }}>
               <button style={{ background: T.amber, color: T.amberInk, border: 'none', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 800, cursor: 'pointer', fontFamily: F }} onClick={() => openCat()}>Shop catalog</button>
               <button style={{ background: 'rgba(255,255,255,.14)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 700, cursor: 'pointer', fontFamily: F }} onClick={viewBrands}>View brands</button>
@@ -488,7 +488,7 @@
         {/* trust strip */}
         <div className="ka-gut" style={{ padding: '22px 40px 0' }}>
           <div className="ka-trust" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 14 }}>
-            {[['truck', 'Same-day dispatch', 'On Kampala stock orders'], ['shield', '100% genuine', 'Authorised distributor'], ['doc', 'Datasheets included', 'Specs & certs on every SKU'], ['user', 'Engineer support', 'Mon–Sat · +256 764 250 125']].map(([ic, a, b]) => (
+            {[['pin', 'Pay at our store', 'Or pay on delivery'], ['panel', 'Panels built to order', 'Distribution & control panels'], ['search', 'We source rare parts', 'Send a part number or photo'], ['user', 'Engineer support', 'Mon–Sat · +256 764 250 125']].map(([ic, a, b]) => (
               <div key={a} style={{ display: 'flex', alignItems: 'center', gap: 13, border: `1px solid ${T.line}`, borderRadius: 13, padding: '15px 17px', background: '#fff' }}>
                 <div style={{ width: 42, height: 42, borderRadius: 11, background: T.chip, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={ic} size={22} color={T.blue} stroke={1.7} /></div>
                 <div><div style={{ fontSize: 14, fontWeight: 800 }}>{a}</div><div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600 }}>{b}</div></div>
@@ -502,12 +502,11 @@
             <div className="ka-flash-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', background: 'linear-gradient(90deg,#FFF1F1,#FFF7EC)', borderBottom: `1px solid ${T.line}` }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
                 <div style={{ width: 44, height: 44, borderRadius: 12, background: T.red, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="fire" size={24} color="#fff" /></div>
-                <div><div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>Flash Deals</div><div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>Today's lowest prices — going fast</div></div>
+                <div><div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>Featured products</div><div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>Hand-picked from our catalogue</div></div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}><span style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>Ends in</span><Countdown /></div>
             </div>
             <div className="ka-flash-body" style={{ padding: 20 }}>
-              <Carousel items={FLASH} emptyMsg="No flash deals available right now." accent={T.red} flame={true} />
+              <Carousel items={FLASH} emptyMsg="No featured products right now." accent={T.red} flame={true} />
             </div>
           </div>
         </div>
@@ -533,14 +532,14 @@
             <div className="ka-rfq-main" style={{ padding: '40px 44px' }}>
               <Pill bg="rgba(255,176,32,.2)" color={T.amber} style={{ marginBottom: 16 }}>Rare Inquiry · RFQ</Pill>
               <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.8, lineHeight: 1.12, maxWidth: 480 }}>Obsolete, hard-to-find or bulk? We'll source it for you.</div>
-              <div style={{ fontSize: 15.5, color: 'rgba(255,255,255,.82)', margin: '14px 0 24px', maxWidth: 460, lineHeight: 1.5 }}>Upload a datasheet or photo, set your quantity, and pick your currency. Our procurement team replies with a locked quote.</div>
+              <div style={{ fontSize: 15.5, color: 'rgba(255,255,255,.82)', margin: '14px 0 24px', maxWidth: 460, lineHeight: 1.5 }}>Upload a datasheet or photo, set your quantity, and pick your currency. Our team replies with a written quotation.</div>
               <div className="ka-rfq-ctas" style={{ display: 'flex', gap: 12 }}>
                 <button style={{ background: T.amber, color: T.amberInk, border: 'none', padding: '13px 24px', borderRadius: 11, fontSize: 15, fontWeight: 800, cursor: 'pointer', fontFamily: F }} onClick={() => ModalStore.open('inquiry')}>Start an inquiry</button>
                 <button style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '13px 24px', borderRadius: 11, fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: F }}>How it works</button>
               </div>
             </div>
             <div className="ka-rfq-steps" style={{ borderLeft: '1px solid rgba(255,255,255,.12)', padding: '32px 36px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 14 }}>
-              {[['1', 'Submit your spec', 'Part number, photo or datasheet'], ['2', 'Get a locked quote', 'In UGX, USD or EUR within 24h'], ['3', 'Confirm & pay', 'MoMo, card or trade terms']].map(([n, a, b]) => (
+              {[['1', 'Submit your spec', 'Part number, photo or datasheet'], ['2', 'Get a written quote', 'Usually within 24 hours'], ['3', 'Confirm & pay', 'At our store, on delivery or in advance']].map(([n, a, b]) => (
                 <div key={n} style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{ width: 34, height: 34, borderRadius: 999, border: `2px solid ${T.amber}`, color: T.amber, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 15, flexShrink: 0 }}>{n}</div>
                   <div><div style={{ fontSize: 15, fontWeight: 800 }}>{a}</div><div style={{ fontSize: 13, color: 'rgba(255,255,255,.7)', fontWeight: 600 }}>{b}</div></div>
@@ -551,7 +550,7 @@
 
         {/* brands */}
         <div className="ka-gut" style={{ padding: '34px 40px 0' }} ref={brandsRef}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14 }}>Genuine distributor for</div>
+          <div style={{ fontSize: 13, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14 }}>Brands we supply</div>
           <div className="ka-brands" style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 12 }}>
             {['A', 'B', 'C', 'D', 'E', 'F'].map((k) => <DistributorLogo key={k} k={k} />)}
           </div>
@@ -588,7 +587,7 @@
                 {items.map(([label, onClick]) => <FooterLink key={label} label={label} onClick={onClick} />)}</div>))}
           </div>
           <div className="ka-footer-bottom" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 20, fontSize: 13 }}>
-            <span>© 2026 KAVO (U) Ltd. All prices incl. VAT.</span>
+            <span>© 2026 KAVO Grid (U) Ltd. Prices in UGX.</span>
             <span className="ka-pay" style={{ display: 'flex', gap: 10 }}>{['MTN MoMo', 'Airtel', 'Visa', 'Mastercard', 'PayPal'].map((p) => <span key={p} style={{ background: 'rgba(255,255,255,.1)', padding: '5px 11px', borderRadius: 7, fontSize: 12, fontWeight: 700, color: '#fff' }}>{p}</span>)}</span>
           </div>
         </div>
