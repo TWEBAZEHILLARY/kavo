@@ -221,7 +221,7 @@ function mergeList(key, oldJson, newJson, mode) {
 
 function applyOps(key, list, ups, dels, admin, own) {
   const inq = key === 'pps_inquiries' && !admin;
-  const stamp = (x) => { if (!inq) return x; const o = { ...x }; delete o._g; delete o.gh; if (own && own.gh) o.gh = own.gh; return o; };
+  const stamp = (x) => { if (key === 'pps_inquiries' && admin) return { ...x, ak: x.ak || newAk() }; if (!inq) return x; const o = { ...x }; delete o._g; delete o.gh; delete o.ghs; o.ak = newAk(); if (own && own.gh) o.gh = own.gh; return o; };
   const rule = ID_RULES[key], out = list.slice(), pos = new Map(), renamed = {};
   out.forEach((x, i) => { const k = idOf(x); if (k) pos.set(k, i); });
   let max = 0;
@@ -236,7 +236,7 @@ function applyOps(key, list, ups, dels, admin, own) {
     if (i < 0) return;
     const prev = out[i];
     if (admin) {
-      if (key === 'pps_inquiries') { const o = { ...x, thread: mergeThreads(prev.thread, x.thread) }; delete o._g; if (prev.gh) o.gh = prev.gh; out[i] = o; } else out[i] = x;
+      if (key === 'pps_inquiries') { const o = { ...x, thread: mergeThreads(prev.thread, x.thread) }; delete o._g; out[i] = keepInquirySecrets([prev], [o])[0]; } else out[i] = x;
       return;
     }
     if (rule && rule.who(prev) !== rule.who(x)) {
@@ -319,11 +319,28 @@ async function guestOf(req) {
   let h = ''; for (let i = 0; i < 16; i++) h += d[i].toString(16).padStart(2, '0');
   return h;
 }
-const ownsInquiry = (q, own) => !!(q && own && ((own.email && normEmail(q.email) === own.email) || (own.gh && q.gh === own.gh)));
+const guestMatch = (q, gh) => !!(gh && q && (q.gh === gh || (Array.isArray(q.ghs) && q.ghs.includes(gh))));
+const ownsInquiry = (q, own) => !!(q && own && ((own.email && normEmail(q.email) === own.email) || guestMatch(q, own.gh)));
+// v37: private reply links. Every inquiry gets a secret access key (ak). The
+// admin sends kavogrid.org/?inq=<ak> by WhatsApp or email; opening it on ANY
+// phone or computer links that browser's guest key to the inquiry, so the
+// client reads the reply there even if they sent the inquiry somewhere else.
+const newAk = () => 'ak' + newToken().slice(3, 30);
+function keepInquirySecrets(prevList, nextList) {
+  const byId = new Map(); (prevList || []).forEach((q) => { if (q && q.id) byId.set(String(q.id), q); });
+  return (nextList || []).map((q) => {
+    const p = q && q.id ? byId.get(String(q.id)) : null; if (!p) return q;
+    const o = { ...q };
+    if (p.gh && !o.gh) o.gh = p.gh;
+    if (p.ak) o.ak = p.ak;
+    if (Array.isArray(p.ghs)) o.ghs = Array.from(new Set([...(Array.isArray(o.ghs) ? o.ghs : []), ...p.ghs])).slice(-12);
+    return o;
+  });
+}
 function ownRecords(key, list, who, gh) {
   if (key === 'pps_inquiries') {
     const own = { email: who && who.email, gh };
-    return list.filter((q) => ownsInquiry(q, own)).map((q) => { const o = { ...q }; delete o.gh; if (gh && q.gh === gh) o._g = 1; return o; });
+    return list.filter((q) => ownsInquiry(q, own)).map((q) => { const o = { ...q }; delete o.gh; delete o.ghs; if (guestMatch(q, gh)) o._g = 1; return o; });
   }
   if (!who || !who.email) return [];
   const e = who.email;
@@ -505,7 +522,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v33', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v37', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -653,6 +670,31 @@ export default {
         return await handleAuth(am[1], request, env);
       }
 
+      // v37: private reply links for inquiries
+      if ((url.pathname === '/api/inq/link' || url.pathname === '/api/inq/claim') && request.method === 'POST') {
+        let body; try { body = await request.json(); } catch (e) { return json({ error: 'Bad JSON' }, 400); }
+        const isLink = url.pathname === '/api/inq/link';
+        if (isLink && !admin) return json({ error: 'Admin token required' }, 401);
+        const gh = isLink ? null : await guestOf(request);
+        const ak = String(body.ak || '');
+        if (!isLink && (!gh || !/^ak[A-Za-z0-9_-]{20,40}$/.test(ak))) return json({ error: 'Invalid link' }, 400);
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const row = await env.DB.prepare('SELECT json, updated_at FROM sync WHERE key = ?').bind('pps_inquiries').first();
+          let list = []; if (row) { try { list = JSON.parse(row.json); } catch (e) {} if (!Array.isArray(list)) list = []; }
+          const i = isLink ? list.findIndex((q) => q && String(q.id) === String(body.id || '')) : list.findIndex((q) => q && q.ak === ak);
+          if (i < 0) return json({ error: isLink ? 'Inquiry not found' : 'This link is no longer valid' }, 404);
+          const q = { ...list[i] };
+          if (isLink && q.ak) return json({ ak: q.ak, id: q.id });
+          if (!isLink && guestMatch(q, gh)) return json({ id: q.id });
+          if (isLink) q.ak = newAk(); else q.ghs = Array.from(new Set([...(Array.isArray(q.ghs) ? q.ghs : []), gh])).slice(-12);
+          list[i] = q;
+          const now = Math.max(Date.now(), row ? row.updated_at + 1 : 0);
+          const r = await env.DB.prepare('UPDATE sync SET json = ?, updated_at = ? WHERE key = ? AND updated_at = ?').bind(JSON.stringify(list), now, 'pps_inquiries', row.updated_at).run();
+          if (r && r.meta && r.meta.changes === 1) return json(isLink ? { ak: q.ak, id: q.id } : { id: q.id });
+        }
+        return json({ error: 'Busy, retry' }, 503);
+      }
+
       const rm = url.pathname.match(/^\/api\/rec\/([a-z_]+)$/);
       if (rm) {
         const key = rm[1];
@@ -782,6 +824,10 @@ export default {
           if (byId.u_admin && !inc.some((u) => u.id === 'u_admin')) inc.unshift(byId.u_admin);
           if (!inc.some((u) => u.role === 'admin' && u.isActive !== false)) return json({ error: 'At least one active administrator is required' }, 400);
           value = JSON.stringify(inc); merged = true;
+        }
+        if (key === 'pps_inquiries' && admin) {
+          const row0 = await env.DB.prepare('SELECT json FROM sync WHERE key = ?').bind(key).first();
+          if (row0) { try { const kept = JSON.stringify(keepInquirySecrets(JSON.parse(row0.json), JSON.parse(value))); if (kept !== value) { value = kept; merged = true; } } catch (e) {} }
         }
         if (IMG_KEYS.has(key)) { const slim = await externalizeImages(env.DB, value); if (slim !== value) { value = slim; merged = true; } }
         if (value.length > 1900000) return json({ error: 'Too large for database' }, 413);
