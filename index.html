@@ -47,6 +47,11 @@
     color: #1e2a3a;
   }
 body.pps-inline-open .ka-home-body{display:none}
+/* v36: desktop only — wider page, slimmer side margins. Tablet/phone rules below 1200px are untouched. */
+@media (min-width: 1200px) {
+  #page { max-width: 1760px; }
+  #root .ka-gut { padding-left: 32px !important; padding-right: 32px !important; }
+}
 </style>
 
 <!-- Customer receipt styles (on-screen hidden; shown only for print/PDF). -->
