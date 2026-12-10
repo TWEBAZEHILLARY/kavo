@@ -166,7 +166,8 @@
     const bySku = {}; existing.forEach((p) => { if (p.sku) bySku[String(p.sku).trim().toLowerCase()] = p; });
     const seen = {};
     // v35: also catch the same product by name (+ brand), in the catalogue and inside the file.
-    const dn = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const dn = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim();
+    const sk = (v) => String(v == null ? '' : v).toLowerCase().replace(/\s+/g, '');
     const sameName = (a, b) => dn(a.name) && dn(a.name) === dn(b.name) && (!dn(a.brand) || !dn(b.brand) || dn(a.brand) === dn(b.brand));
     const fileRows = [];
     const out = [];
@@ -202,7 +203,7 @@
       if (!match && name) {
         const byName = existing.find((p) => sameName(p, me));
         if (byName) {
-          if (skuKey && byName.sku && dn(byName.sku) !== dn(skuIn)) errs.push(`Already in the catalogue as “${byName.name}” (SKU ${byName.sku}) — use that SKU to update it`);
+          if (skuKey && byName.sku && sk(byName.sku) !== sk(skuIn)) errs.push(`Already in the catalogue as “${byName.name}” (SKU ${byName.sku}) — use that SKU to update it`);
           else { match = byName; warns.push(`Already in the catalogue (SKU ${byName.sku}) — this row updates it instead of adding a copy`); }
         }
       }

@@ -329,14 +329,18 @@
     // v35: one product, one listing. Two entries are the same product when their SKUs
     // match, or their names match (ignoring case, spaces and punctuation) and the
     // brands match (or one brand is blank).
-    const dupNorm = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    // SKUs compare exactly (case and spaces ignored) so MS116-1.0 and MS116-10 stay different;
+    // names ignore case and punctuation/spacing but keep decimal points (1.5W ≠ 15W).
+    const skuKey = (v) => String(v == null ? '' : v).toLowerCase().replace(/\s+/g, '');
+    const nameKey = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim();
+    window.A_skuKey = skuKey; window.A_nameKey = nameKey;
     const findDuplicate = (prod, list, exceptId) => {
-      const sku = dupNorm(prod.sku), name = dupNorm(prod.name), brand = dupNorm(prod.brand);
+      const sku = skuKey(prod.sku), name = nameKey(prod.name), brand = nameKey(prod.brand);
       return (list || []).find((x) => {
         if (!x || x.id === (exceptId || prod.id)) return false;
-        if (sku && dupNorm(x.sku) === sku) return true;
-        const xb = dupNorm(x.brand);
-        return !!name && dupNorm(x.name) === name && (!brand || !xb || xb === brand);
+        if (sku && skuKey(x.sku) === sku) return true;
+        const xb = nameKey(x.brand);
+        return !!name && nameKey(x.name) === name && (!brand || !xb || xb === brand);
       }) || null;
     };
     window.A_findDuplicateProduct = (prod, exceptId) => findDuplicate(prod, state.products, exceptId);

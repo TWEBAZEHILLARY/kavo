@@ -205,7 +205,7 @@
       // v35: block adding (or renaming into) a product that is already in the catalogue.
       const dup = window.A_findDuplicateProduct && window.A_findDuplicateProduct({ name: f.name.trim(), brand: f.brand.trim(), sku: f.sku.trim() }, f.id || '__new__');
       if (dup) {
-        const sameSku = f.sku.trim() && String(dup.sku || '').toLowerCase().replace(/[^a-z0-9]+/g, '') === f.sku.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const sameSku = f.sku.trim() && String(dup.sku || '').toLowerCase().replace(/\s+/g, '') === f.sku.trim().toLowerCase().replace(/\s+/g, '');
         ToastStore.push(`${sameSku ? 'SKU ' + dup.sku + ' is already used by' : 'This product is already listed as'} “${dup.name}”${sameSku ? '' : ' (SKU ' + dup.sku + ')'}. Open that product and edit it instead.`, { title: 'Already in the catalogue', icon: 'minus', tone: 'error' });
         return;
       }
