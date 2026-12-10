@@ -749,6 +749,22 @@
     return null;
   }
 
+  // v39: contact details we can actually reach.
+  // WhatsApp: Ugandan mobiles (07XX… / 256 7XX… / +256 7XX…) or any +country number.
+  const normWhatsApp = (v) => {
+    let d = String(v || '').replace(/[^\d+]/g, '');
+    if (/^\+/.test(d)) d = d.slice(1); else if (/^00/.test(d)) d = d.slice(2);
+    else if (/^0?7\d{8}$/.test(d)) d = '256' + d.replace(/^0/, '');
+    if (/^256/.test(d)) return /^2567\d{8}$/.test(d) ? '+' + d : '';
+    return /^[1-9]\d{8,14}$/.test(d) ? '+' + d : '';
+  };
+  const EMAIL_TYPOS = { 'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com', 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmaill.com': 'gmail.com', 'gnail.com': 'gmail.com', 'yahoo.con': 'yahoo.com', 'yaho.com': 'yahoo.com', 'yahoo.co': 'yahoo.com', 'hotmail.con': 'hotmail.com', 'hotmal.com': 'hotmail.com', 'outlook.con': 'outlook.com', 'outlok.com': 'outlook.com', 'icloud.con': 'icloud.com' };
+  const emailShapeOk = (e) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(String(e || '').trim()) && !/@(example|test|email|domain)\.(com|org|net)$/i.test(String(e || '').trim());
+  const emailTypo = (e) => { const m = String(e || '').trim().toLowerCase().match(/@(.+)$/); return m && EMAIL_TYPOS[m[1]] ? String(e).trim().replace(/@.+$/, '@' + EMAIL_TYPOS[m[1]]) : ''; };
+  // Asks the server whether the email's domain can receive mail (MX record).
+  const checkEmailServer = (e) => fetch('/api/check-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: e }) })
+    .then((r) => (r.ok ? r.json() : { ok: true, unknown: true })).catch(() => ({ ok: true, unknown: true }));
+
   // ── Inquiry modal ──
   function InquiryModal() {
     const svc = ModalStore.getData()?.service || null;
@@ -773,13 +789,23 @@
     const inputRef = React.useRef(null);
     const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
     // Phone is optional — name, valid email and the spec remain required.
-    const valid = form.name.trim() && /.+@.+\..+/.test(form.email) && form.spec.trim();
+    const [checking, setChecking] = React.useState(false);
+    const [emailErr, setEmailErr] = React.useState('');
+    const wa = normWhatsApp(form.phone);
+    const valid = form.name.trim() && emailShapeOk(form.email) && wa && form.spec.trim();
     const submit = async () => {
       setTouched(true);
-      if (!valid) { ToastStore.push('Add your name, a valid email and the part spec.', { title: 'Check the form', icon: 'doc', tone: 'error' }); return; }
+      if (!valid) { ToastStore.push('Add your name, a real email address, your WhatsApp number and the part spec.', { title: 'Check the form', icon: 'doc', tone: 'error' }); return; }
+      const typo = emailTypo(form.email);
+      if (typo) { setEmailErr(`Did you mean ${typo}?`); setForm((f) => ({ ...f, email: typo })); ToastStore.push(`We corrected your email to ${typo}. Check it and press Send again.`, { title: 'Check your email', icon: 'doc', tone: 'warn' }); return; }
+      setChecking(true);
+      const chk = await checkEmailServer(form.email.trim());
+      setChecking(false);
+      if (!chk.ok) { setEmailErr(chk.reason || 'This email address cannot receive mail.'); ToastStore.push((chk.reason || 'This email address cannot receive mail.') + ' Please use an email you can open.', { title: 'Email not reachable', icon: 'doc', tone: 'error' }); return; }
+      setEmailErr('');
       const name = form.name.trim();
       const email = form.email.trim();
-      const phone = (form.phone || '').trim();
+      const phone = wa;
       const message = form.spec.trim();
       const att = file ? await readAttachment(file) : null;
       // Persist to pps_inquiries (shared with the admin Inquiries view).
@@ -818,7 +844,7 @@
         message, inquiry_id: rec ? rec.id : '',
       });
       ModalStore.close();
-      ToastStore.push(`Thanks ${name.split(' ')[0]} — our team usually replies within 24 hours. Replies appear under the messages icon at the top of the page${AuthStore.isLoggedIn() ? '' : ' on this browser (sign in to see them on any device)'}.`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
+      ToastStore.push(`Thanks ${name.split(' ')[0]} — our team usually replies within 24 hours on WhatsApp (${phone}) and by email (${email}). Replies also appear under the Messages icon at the top of this page.`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
     };
     const fld = { width: '100%', border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '12px 14px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff', boxSizing: 'border-box' };
     const lbl = { fontSize: 13, fontWeight: 800, color: T.ink, marginBottom: 7, display: 'block' };
@@ -829,11 +855,15 @@
         <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '20px 22px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
             <div><label style={lbl}>Your name</label><input value={form.name} onChange={set('name')} placeholder="Jane Okello" style={{ ...fld, ...err(!form.name.trim()) }} /></div>
-            <div><label style={lbl}>Email</label><input type="email" value={form.email} onChange={set('email')} placeholder="jane@company.co.ug" style={{ ...fld, ...err(!/.+@.+\..+/.test(form.email)) }} /></div>
+            <div><label style={lbl}>Email <span style={{ color: T.sub, fontWeight: 600 }}>(we send our reply here)</span></label><input type="email" value={form.email} onChange={(e) => { setEmailErr(''); set('email')(e); }} placeholder="jane@company.co.ug" style={{ ...fld, ...((touched && !emailShapeOk(form.email)) || emailErr ? { borderColor: T.red } : null) }} />
+              {(emailErr || (touched && !emailShapeOk(form.email))) && <div style={{ fontSize: 12, fontWeight: 700, color: T.red, marginTop: 5 }}>{emailErr || 'Enter a real email address you can open.'}</div>}</div>
           </div>
           <div style={{ marginBottom: 14 }}>
-            <label style={lbl}>Phone number <span style={{ color: T.sub, fontWeight: 600 }}>(optional)</span></label>
-            <input type="tel" value={form.phone} onChange={set('phone')} placeholder="+256 7XX XXX XXX" style={fld} />
+            <label style={lbl}>WhatsApp number <span style={{ color: T.sub, fontWeight: 600 }}>(we also reply on WhatsApp)</span></label>
+            <input type="tel" value={form.phone} onChange={set('phone')} placeholder="07XX XXX XXX or +256 7XX XXX XXX" style={{ ...fld, ...err(!wa) }} />
+            {touched && !wa
+              ? <div style={{ fontSize: 12, fontWeight: 700, color: T.red, marginTop: 5 }}>Enter a WhatsApp number, e.g. 0772 123 456 or +256 772 123 456.</div>
+              : wa ? <div style={{ fontSize: 12, fontWeight: 600, color: T.sub, marginTop: 5 }}>We'll message you on WhatsApp at {wa}.</div> : null}
           </div>
           <div style={{ marginBottom: 14 }}>
             <label style={lbl}>Part description / specs</label>
@@ -863,7 +893,7 @@
         </div>
         <div style={{ flex: '0 0 auto', borderTop: `1px solid ${T.line}`, padding: '16px 22px', display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
           <button onClick={() => ModalStore.close()} style={{ border: `1.5px solid ${T.line}`, background: '#fff', color: T.ink, padding: '12px 20px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F }}>Cancel</button>
-          <button onClick={submit} style={{ border: 'none', background: T.amber, color: T.amberInk, padding: '12px 22px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F, display: 'inline-flex', alignItems: 'center', gap: 8 }}>Send inquiry <Icon name="arrowRight" size={16} color={T.amberInk} /></button>
+          <button onClick={checking ? undefined : submit} style={{ border: 'none', background: T.amber, color: T.amberInk, padding: '12px 22px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: checking ? 'default' : 'pointer', opacity: checking ? 0.7 : 1, fontFamily: F, display: 'inline-flex', alignItems: 'center', gap: 8 }}>{checking ? 'Checking email…' : 'Send inquiry'} <Icon name="arrowRight" size={16} color={T.amberInk} /></button>
         </div>
       </Overlay>
     );
