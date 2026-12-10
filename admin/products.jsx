@@ -378,6 +378,15 @@
         </Card>
 
         {list.length === 0 ? <Card><Empty icon="box" title="No products match" sub="Try another search or category." /></Card> : (
+          <div className="pp-prod-wide">
+          <style>{`
+            .pp-prod-wide td, .pp-prod-wide th { padding-left: 10px !important; padding-right: 10px !important; }
+            .pp-prod-wide tr > td:last-child, .pp-prod-wide tr > th:last-child { position: sticky; right: 0; z-index: 1; background: #fff; box-shadow: -6px 0 8px -6px rgba(11,26,51,.18); }
+            .pp-prod-wide thead tr > th:last-child { background: ${T.surface}; }
+            @media (min-width: 1600px) {
+              .pp-prod-wide { width: calc(100vw - 248px - 72px); position: relative; left: 50%; transform: translateX(-50%); }
+            }
+          `}</style>
           <Table columns={columns}>
             {list.map((p, i) => {
               const sale = p.salePrice && p.salePrice < p.regularPrice;
@@ -439,6 +448,7 @@
               );
             })}
           </Table>
+          </div>
         )}
 
         {importing && window.AdminBulkImportModal && <window.AdminBulkImportModal onClose={() => setImporting(false)} />}
