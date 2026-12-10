@@ -825,7 +825,9 @@
           status: 'New',
         };
         // v33: not signed in → give this browser a private key so it can read our replies.
-        if (!AuthStore.isLoggedIn() && guestKey(true)) rec._g = 1;
+        // v41: always link the inquiry to this browser (signed in or not), so the
+        // Messages icon here shows our replies even if the account email differs.
+        if (guestKey(true)) rec._g = 1;
         list.unshift(rec);
         try { localStorage.setItem('pps_inquiries', JSON.stringify(list)); }
         catch (qe) {
