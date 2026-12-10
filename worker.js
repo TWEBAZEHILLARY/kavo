@@ -221,7 +221,7 @@ function mergeList(key, oldJson, newJson, mode) {
 
 function applyOps(key, list, ups, dels, admin, own) {
   const inq = key === 'pps_inquiries' && !admin;
-  const stamp = (x) => { if (key === 'pps_inquiries' && admin) return { ...x, ak: x.ak || newAk() }; if (!inq) return x; const o = { ...x }; delete o._g; delete o.gh; delete o.ghs; o.ak = newAk(); if (own && own.gh) o.gh = own.gh; return o; };
+  const stamp = (x) => { if (key === 'pps_inquiries' && admin) return { ...x, ak: x.ak || newAk() }; if (!inq) return x; const o = { ...x }; delete o._g; delete o.gh; delete o.ghs; o.ak = newAk(); delete o.meta; if (own && own.meta) o.meta = own.meta; if (own && own.gh) o.gh = own.gh; return o; };
   const rule = ID_RULES[key], out = list.slice(), pos = new Map(), renamed = {};
   out.forEach((x, i) => { const k = idOf(x); if (k) pos.set(k, i); });
   let max = 0;
@@ -333,6 +333,7 @@ function keepInquirySecrets(prevList, nextList) {
     const o = { ...q };
     if (p.gh && !o.gh) o.gh = p.gh;
     if (p.ak) o.ak = p.ak;
+    if (p.meta && !o.meta) o.meta = p.meta;
     if (Array.isArray(p.ghs)) o.ghs = Array.from(new Set([...(Array.isArray(o.ghs) ? o.ghs : []), ...p.ghs])).slice(-12);
     return o;
   });
@@ -340,7 +341,7 @@ function keepInquirySecrets(prevList, nextList) {
 function ownRecords(key, list, who, gh) {
   if (key === 'pps_inquiries') {
     const own = { email: who && who.email, gh };
-    return list.filter((q) => ownsInquiry(q, own)).map((q) => { const o = { ...q }; delete o.gh; delete o.ghs; if (guestMatch(q, gh)) o._g = 1; return o; });
+    return list.filter((q) => ownsInquiry(q, own)).map((q) => { const o = { ...q }; delete o.gh; delete o.ghs; delete o.meta; if (guestMatch(q, gh)) o._g = 1; return o; });
   }
   if (!who || !who.email) return [];
   const e = who.email;
@@ -522,7 +523,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v37', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v39', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -670,6 +671,24 @@ export default {
         return await handleAuth(am[1], request, env);
       }
 
+      // v39: is this email address able to receive mail? (domain has MX records)
+      if (url.pathname === '/api/check-email' && request.method === 'POST') {
+        let body; try { body = await request.json(); } catch (e) { return json({ ok: false, reason: 'Bad request' }, 400); }
+        const em = String(body.email || '').trim().toLowerCase();
+        const m = em.match(/^[^\s@]+@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$/);
+        if (!m) return json({ ok: false, reason: 'That is not a valid email address.' });
+        const dom = m[1];
+        if (/^(example|test|email|domain|mailinator|yopmail|guerrillamail|tempmail|10minutemail)\./.test(dom)) return json({ ok: false, reason: 'Please use your real email address, not a test or throw-away one.' });
+        try {
+          const q = async (t) => { const r = await fetch('https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(dom) + '&type=' + t, { headers: { accept: 'application/dns-json' } }); return r.ok ? r.json() : null; };
+          const mx = await q('MX');
+          if (!mx) return json({ ok: true, unknown: true });
+          const has = Array.isArray(mx.Answer) && mx.Answer.some((a) => a.type === 15 && !/^0\s+\.$/.test(String(a.data).trim()));
+          if (has) return json({ ok: true });
+          return json({ ok: false, reason: 'The email domain "' + dom + '" cannot receive mail. Check the spelling.' });
+        } catch (e) { return json({ ok: true, unknown: true }); }
+      }
+
       // v37: private reply links for inquiries
       if ((url.pathname === '/api/inq/link' || url.pathname === '/api/inq/claim') && request.method === 'POST') {
         let body; try { body = await request.json(); } catch (e) { return json({ error: 'Bad JSON' }, 400); }
@@ -705,7 +724,8 @@ export default {
         if (key === 'pps_orders' && !admin) ups = await repriceOrders(env.DB, ups);
         const dels = admin && Array.isArray(body.deletes) ? body.deletes.map(String) : [];
         let own = null;
-        if (!admin) { const who = await clientOf(request, env); own = { email: who && who.email, gh: await guestOf(request) }; }
+        if (!admin) { const who = await clientOf(request, env), cf = request.cf || {}, ui = uaInfo(request.headers.get('user-agent'));
+          own = { email: who && who.email, gh: await guestOf(request), meta: { ip: request.headers.get('cf-connecting-ip') || '', city: cf.city || '', country: cf.country || '', device: ui.device, browser: ui.browser, os: ui.os, at: Date.now() } }; }
         if (key === 'pps_clients') {
           for (let i = 0; i < ups.length; i++) {
             const c = ups[i];
