@@ -47,6 +47,8 @@
     color: #1e2a3a;
   }
 body.pps-inline-open .ka-home-body{display:none}
+@keyframes kaMsgPulse{0%{box-shadow:0 0 0 2px #fff,0 0 0 0 rgba(229,72,77,.55)}70%{box-shadow:0 0 0 2px #fff,0 0 0 9px rgba(229,72,77,0)}100%{box-shadow:0 0 0 2px #fff,0 0 0 0 rgba(229,72,77,0)}}
+#root .ka-msg-badge{animation:kaMsgPulse 1.6s ease-out infinite}
 /* v36: desktop only — wider page, slimmer side margins. Tablet/phone rules below 1200px are untouched. */
 @media (min-width: 1200px) {
   #page { max-width: 1760px; }
