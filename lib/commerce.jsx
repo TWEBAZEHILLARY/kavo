@@ -720,6 +720,35 @@
     return null;
   }
 
+  // v37: private reply link (kavogrid.org/?inq=…) sent by the KAVO team on
+  // WhatsApp or email. Opening it links this browser to that inquiry, then
+  // shows the conversation — works on any phone or computer, no sign-in.
+  function InquiryLinkClaim() {
+    React.useEffect(() => {
+      // A first visit reloads the page once while the catalogue downloads, so
+      // remember which conversation to open and re-open it after that reload.
+      let pend = ''; try { pend = sessionStorage.getItem('kg_open_inq') || ''; sessionStorage.removeItem('kg_open_inq'); } catch (e) {}
+      if (pend) setTimeout(() => ModalStore.open('myInquiries', { id: pend }), 1200);
+      let ak = '';
+      try { ak = new URLSearchParams(location.search).get('inq') || ''; } catch (e) {}
+      if (!/^ak[A-Za-z0-9_-]{20,40}$/.test(ak)) return;
+      const clearParam = () => { try { const u = new URL(location.href); u.searchParams.delete('inq'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (e) {} };
+      const gk = guestKey(true);
+      if (!gk) { ToastStore.push('Your browser blocked storage, so the reply could not be opened. Please contact us on WhatsApp.', { title: 'Could not open reply', icon: 'doc', tone: 'error' }); return; }
+      fetch('/api/inq/claim', { method: 'POST', headers: { 'content-type': 'application/json', 'x-guest-key': gk }, body: JSON.stringify({ ak }) })
+        .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => {
+          clearParam();
+          if (!ok) { ToastStore.push((d && d.error) || 'This link is no longer valid.', { title: 'Could not open reply', icon: 'doc', tone: 'error' }); return; }
+          try { sessionStorage.setItem('kg_open_inq', d.id); setTimeout(() => { try { sessionStorage.removeItem('kg_open_inq'); } catch (e) {} }, 15000); } catch (e) {}
+          window.dispatchEvent(new Event('pps-client-auth'));   // re-read inquiries with the new access
+          ModalStore.open('myInquiries', { id: d.id });
+        })
+        .catch(() => ToastStore.push('Check your internet connection and open the link again.', { title: 'Could not open reply', icon: 'doc', tone: 'error' }));
+    }, []);
+    return null;
+  }
+
   // ── Inquiry modal ──
   function InquiryModal() {
     const svc = ModalStore.getData()?.service || null;
@@ -2221,6 +2250,7 @@
         {cur === 'terms' && <TermsModal />}
         <ToastHost />
         <InquiryNotifier />
+        <InquiryLinkClaim />
       </React.Fragment>
     );
   }
