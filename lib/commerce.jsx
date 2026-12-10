@@ -601,6 +601,7 @@
     const [busy, setBusy] = React.useState(false);
     const fileRef = React.useRef(null);
     const scrollRef = React.useRef(null);
+    React.useEffect(() => { const t = setInterval(() => { if (window.PPS_SYNC_NOW) window.PPS_SYNC_NOW(); }, 2500); return () => clearInterval(t); }, []);
     const sorted = list.slice().sort((a, b) => inqLastAt(b) - inqLastAt(a));
     const cur = openId ? list.find((q) => q.id === openId) : null;
     const threadLen = cur ? (cur.thread || []).length : 0;
@@ -696,7 +697,7 @@
               <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
                 <input ref={fileRef} type="file" multiple hidden accept={INQ_ACCEPT} onChange={pick} />
                 <button onClick={() => fileRef.current && fileRef.current.click()} title="Attach PDF, Word, Excel or image" aria-label="Attach file" style={{ width: 44, height: 44, flexShrink: 0, border: `1.5px solid ${T.line}`, background: '#fff', borderRadius: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Icon name="plus" size={18} color={T.blue} stroke={2.4} /></button>
-                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Write a reply…" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); }}
+                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Write a message… (Enter to send, Shift+Enter for a new line)" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
                   style={{ flex: 1, minWidth: 0, border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '11px 13px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', resize: 'none', lineHeight: 1.45, boxSizing: 'border-box' }} />
                 <button onClick={send} disabled={busy} style={{ height: 44, flexShrink: 0, border: 'none', background: T.blue, color: '#fff', padding: '0 18px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: busy ? 'default' : 'pointer', fontFamily: F, opacity: busy ? 0.6 : 1 }}>{busy ? 'Sending…' : 'Send'}</button>
               </div>
@@ -713,7 +714,13 @@
     const { email, unread } = useInquiryInbox();
     const prev = React.useRef(null);
     React.useEffect(() => {
+      if (unread === 0) window.__kgLastInqToast = 0;
+      // v42: tab title counter + a soft chime when a new reply arrives.
+      try { const base = document.title.replace(/^\(\d+\)\s*/, ''); document.title = unread > 0 ? '(' + unread + ') ' + base : base; } catch (e) {}
+      const grew0 = prev.current !== null && unread > prev.current;
+      if (grew0) { try { const A = window.AudioContext || window.webkitAudioContext; const ac = new A(); [880, 1320].forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, ac.currentTime + i * 0.16); g.gain.exponentialRampToValueAtTime(0.18, ac.currentTime + i * 0.16 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + i * 0.16 + 0.35); o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * 0.16); o.stop(ac.currentTime + i * 0.16 + 0.4); }); setTimeout(() => ac.close(), 1200); } catch (e) {} }
       const grew = prev.current === null ? unread > 0 : unread > prev.current;
+      if (grew && (window.__kgLastInqToast || 0) !== unread) window.__kgLastInqToast = unread; else if (grew) return void (prev.current = unread);
       if (grew) ToastStore.push(`You have ${unread} new repl${unread === 1 ? 'y' : 'ies'} from KAVO. Tap the messages icon at the top of the page to read ${unread === 1 ? 'it' : 'them'}.`, { title: 'New reply to your inquiry', icon: 'chat', tone: 'info' });
       prev.current = unread;
     }, [email, unread]);
