@@ -362,6 +362,40 @@
       });
     };
 
+    // v38: find products with no usable photo — no image at all, a blank/placeholder
+    // value, or a photo link that no longer loads — and remove them in one go.
+    const [scanning, setScanning] = React.useState(false);
+    const photoUrls = (p) => [p.image].concat(Array.isArray(p.images) ? p.images : []).map((u) => String(u || '').trim())
+      .filter((u) => /^data:image\//.test(u) || /^\/api\/img\/[a-z0-9_]+$/i.test(u) || /^https?:\/\/[^\s/]+\.[^\s]+\/.+/.test(u));
+    const loads = (u) => new Promise((res) => { if (/^data:image\//.test(u)) return res(true); const im = new Image(); const t = setTimeout(() => res(false), 15000); im.onload = () => { clearTimeout(t); res(im.naturalWidth > 0); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = u; });
+    const removeNoPhoto = async () => {
+      if (!isAdmin) { ToastStore.push('Only admins can delete products.', { title: 'Access denied', icon: 'lock', tone: 'error' }); return; }
+      setScanning(true);
+      const all = DataStore.get().products, none = [];
+      for (let i = 0; i < all.length; i += 12) {
+        const chunk = all.slice(i, i + 12);
+        const ok = await Promise.all(chunk.map(async (p) => { const us = photoUrls(p); for (const u of us) { if (await loads(u)) return true; } return false; }));
+        chunk.forEach((p, j) => { if (!ok[j]) none.push(p); });
+      }
+      setScanning(false);
+      if (!none.length) { ToastStore.push('Every product has a working photo.', { title: 'Nothing to remove', icon: 'check', tone: 'ok' }); return; }
+      const names = none.slice(0, 12).map((p) => '• ' + p.name + (p.sku ? ' (' + p.sku + ')' : '')).join('\n') + (none.length > 12 ? `\n…and ${none.length - 12} more` : '');
+      ConfirmStore.open({
+        title: `Delete ${none.length} product${none.length === 1 ? '' : 's'} without photos?`, danger: true, confirmLabel: `Delete ${none.length}`,
+        sub: 'A backup file downloads first',
+        body: <div><div style={{ marginBottom: 10 }}>These have no photo, or their photo link no longer loads. They will be removed from the catalogue and the website. A backup file (JSON) of them downloads first, so you can re-add any by mistake.</div><div style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, maxHeight: 220, overflowY: 'auto', background: T.surface, border: `1px solid ${T.line}`, borderRadius: 10, padding: '8px 10px' }}>{names}</div></div>,
+        onConfirm: () => {
+          try {
+            const blob = new Blob([JSON.stringify(none, null, 1)], { type: 'application/json' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'kavo-removed-products-no-photo-' + new Date().toISOString().slice(0, 10) + '.json';
+            document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+          } catch (e) {}
+          DataStore.deleteProducts(none.map((p) => p.id));
+          ToastStore.push(`${none.length} product${none.length === 1 ? '' : 's'} without photos removed. Backup file downloaded.`, { title: 'Products deleted', icon: 'check', tone: 'warn' });
+        },
+      });
+    };
+
     const columns = [
       { label: 'Product' }, { label: 'SKU' }, { label: 'Category' },
       { label: 'Price', align: 'right' }, { label: 'Stock', align: 'center' }, { label: 'Home Bested', align: 'center' }, { label: 'Imported', align: 'center' }, { label: 'Pay on delivery' }, { label: 'Tags' }, { label: '', align: 'right', width: 96 },
@@ -374,6 +408,7 @@
             <Button icon="plus" onClick={() => setEditing('new')}>Add product</Button>
             <Button variant="ghost" icon="clock" onClick={() => setSoonOpen(true)}>Coming soon</Button>
             <Button variant="ghost" icon="download" onClick={() => setImporting(true)}>Bulk import</Button>
+            {isAdmin && <Button variant="ghost" icon="minus" onClick={scanning ? undefined : removeNoPhoto}>{scanning ? 'Checking photos…' : 'Remove products without photos'}</Button>}
           </div>
         </PageHead>
 

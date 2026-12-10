@@ -384,6 +384,8 @@
         persist('products'); emit();
       },
       deleteProduct: (id) => { state.products = state.products.filter((p) => p.id !== id); persist('products'); emit(); },
+      // v38: remove many products in one save (e.g. products without photos).
+      deleteProducts: (ids) => { const d = new Set(ids); state.products = state.products.filter((p) => !d.has(p.id)); persist('products'); emit(); },
 
       // Clients
       saveClient: (c) => {

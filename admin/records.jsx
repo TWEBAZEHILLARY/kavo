@@ -483,11 +483,20 @@
         r.readAsDataURL(f);
       });
     };
-    const send = () => {
+    const send = (via) => {
       if (!reply.trim() && !files.length) { ToastStore.push('Write a reply or attach a file before sending.', { title: 'Empty reply', icon: 'doc', tone: 'error' }); return; }
+      // v39: open WhatsApp / email in the same click, so the client is told straight away.
+      if (via && link) {
+        const txt = reply.trim() || '(file attached)';
+        const n = noteFor(txt.length > 400 ? txt.slice(0, 400) + '…' : txt);
+        const href = via === 'wa' ? 'https://wa.me/' + (waDigits.length >= 10 ? waDigits : '') + '?text=' + encodeURIComponent(n)
+          : 'mailto:' + encodeURIComponent(q.email || '') + '?subject=' + encodeURIComponent('Reply to your inquiry ' + q.id + ' — KAVO Grid') + '&body=' + encodeURIComponent(n);
+        if (via === 'wa') window.open(href, '_blank', 'noopener'); else window.location.href = href;
+      }
       const ok = DataStore.replyInquiry(q.id, { id: A_uid('m_'), from: 'admin', text: reply.trim(), at: new Date().toISOString(), attachments: files, readByClient: false });
       if (!ok) { ToastStore.push('Storage is full. Try a smaller attachment.', { title: 'Reply not sent', icon: 'doc', tone: 'error' }); return; }
       setLastSent(reply.trim() || '(file attached)'); setReply(''); setFiles([]);
+      if (via) { ToastStore.push(`Reply saved and ${via === 'wa' ? 'WhatsApp' : 'your email app'} opened — press Send there to deliver it to ${String(q.clientName || 'the client').split(' ')[0]}.`, { title: 'Reply saved', icon: 'check', tone: 'ok' }); return; }
       ToastStore.push(`Saved on the website. Now tap Send on WhatsApp or Send by email above so ${String(q.clientName || 'the client').split(' ')[0]} gets the link to read it.`, { title: 'Reply saved — notify the client', icon: 'check', tone: 'ok' });
     };
     const waDigits = String(q.phone || '').replace(/\D/g, '').replace(/^0(?=7)/, '256');
@@ -495,6 +504,7 @@
     const first = String(q.clientName || '').split(' ')[0] || 'there';
     const lastAdmin = lastSent || ((q.thread || []).filter((m) => m.from === 'admin').slice(-1)[0] || {}).text || '';
     const short = lastAdmin.length > 400 ? lastAdmin.slice(0, 400) + '…' : lastAdmin;
+    const noteFor = (msg) => 'Hello ' + first + ', KAVO Grid has replied to your inquiry ' + q.id + ' (' + (q.subject || '') + ').' + (msg ? '\n\n"' + msg + '"' : '') + '\n\nRead the full reply and any attachments, and reply to us here:\n' + link + '\n\nKAVO Grid · kavogrid.org';
     const note = 'Hello ' + first + ', KAVO Grid has replied to your inquiry ' + q.id + ' (' + (q.subject || '') + ').' + (short ? '\n\n"' + short + '"' : '') + '\n\nRead the full reply and any attachments, and reply to us here:\n' + link + '\n\nKAVO Grid · kavogrid.org';
     const waNotify = link ? 'https://wa.me/' + (waDigits.length >= 10 ? waDigits : '') + '?text=' + encodeURIComponent(note) : '';
     const mailNotify = link && q.email ? 'mailto:' + encodeURIComponent(q.email) + '?subject=' + encodeURIComponent('Reply to your inquiry ' + q.id + ' — KAVO Grid') + '&body=' + encodeURIComponent(note) : '';
@@ -513,10 +523,13 @@
         footer={<React.Fragment>
           <Button variant="ghost" onClick={onClose}>Close</Button>
           {q.status !== 'Resolved' && <Button variant="accent" icon="check" onClick={resolve}>Mark resolved</Button>}
-          <Button variant="primary" icon="arrowRight" onClick={send}>Send reply</Button>
+          <Button variant="ghost" onClick={() => send()}>Save reply only</Button>
+          {q.email && <Button variant="ghost" icon="arrowRight" onClick={() => send('mail')}>Send + Email</Button>}
+          <Button variant="primary" icon="arrowRight" onClick={() => send('wa')}>Send + WhatsApp</Button>
         </React.Fragment>}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-          <Avatar name={q.clientName} /><div><div style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>{q.clientName}</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub }}>{q.email}{q.phone ? ' · ' + q.phone : ''}</div></div>
+          <Avatar name={q.clientName} /><div><div style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>{q.clientName}</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub }}>{q.email}{q.phone ? ' · ' + q.phone : ''}</div>
+            {q.meta && <div style={{ fontSize: 11.5, fontWeight: 600, color: T.faint, marginTop: 2 }}>Sent from {[q.meta.device, q.meta.browser, q.meta.os].filter(Boolean).join(' · ')}{q.meta.city || q.meta.country ? ' · ' + [q.meta.city, q.meta.country].filter(Boolean).join(', ') : ''}{q.meta.ip ? ' · IP ' + q.meta.ip : ''}</div>}</div>
           <div style={{ flex: 1 }} />
           {waLink && <a href={waLink} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 800, color: '#128C4A', background: '#E6F6EC', padding: '6px 11px', borderRadius: 999, textDecoration: 'none' }}>WhatsApp</a>}
           <Pill status={q.status} />
@@ -540,7 +553,7 @@
           <Bubble who={q.clientName} when={A_fmtDate(q.date)} text={body} atts={firstAtts} />
           {(q.thread || []).map((m) => <Bubble key={m.id} admin={m.from === 'admin'} who={m.from === 'admin' ? 'KAVO team' : q.clientName} when={whenOf(m.at)} text={m.text} atts={m.attachments} />)}
         </div>
-        <Field label="Your reply" hint="the client sees this in their account"><Textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Hi ${q.clientName.split(' ')[0]}, thanks for reaching out…`} /></Field>
+        <Field label="Your reply" hint="saved on the website, then sent on WhatsApp or email"><Textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Hi ${q.clientName.split(' ')[0]}, thanks for reaching out…`} /></Field>
         {files.length > 0 && <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>{files.map((f, i) => <FileChip key={i} a={f} onRemove={() => setFiles((s) => s.filter((_, j) => j !== i))} />)}</div>}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
           <input ref={fileRef} type="file" multiple hidden accept={INQ_ACCEPT} onChange={pick} />
