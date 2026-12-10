@@ -459,6 +459,17 @@
       DataStore.markInquirySeen(q.id);
       if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }, [q.id, threadLen]);
+    // v37: private reply link for this inquiry (kavogrid.org/?inq=…)
+    const [link, setLink] = React.useState('');
+    const [lastSent, setLastSent] = React.useState('');
+    React.useEffect(() => {
+      let live = true;
+      const h = { 'content-type': 'application/json' };
+      try { const t = localStorage.getItem('pps_sync_token') || localStorage.getItem('pps_staff_token'); if (t) h['x-admin-token'] = t; } catch (e) {}
+      fetch('/api/inq/link', { method: 'POST', headers: h, body: JSON.stringify({ id: q.id }) })
+        .then((r) => (r.ok ? r.json() : null)).then((d) => { if (live && d && d.ak) setLink(location.origin + '/?inq=' + d.ak); }).catch(() => {});
+      return () => { live = false; };
+    }, [q.id]);
     const legacy = legacyAttachment(q.message);
     const body = legacy ? legacy.rest : q.message;
     const firstAtts = (q.attachments || []).length ? q.attachments : (legacy ? [{ name: legacy.name }] : []);
@@ -476,11 +487,19 @@
       if (!reply.trim() && !files.length) { ToastStore.push('Write a reply or attach a file before sending.', { title: 'Empty reply', icon: 'doc', tone: 'error' }); return; }
       const ok = DataStore.replyInquiry(q.id, { id: A_uid('m_'), from: 'admin', text: reply.trim(), at: new Date().toISOString(), attachments: files, readByClient: false });
       if (!ok) { ToastStore.push('Storage is full. Try a smaller attachment.', { title: 'Reply not sent', icon: 'doc', tone: 'error' }); return; }
-      setReply(''); setFiles([]);
-      ToastStore.push(`Reply sent to ${q.clientName}. They'll see it under the Messages icon on the website.`, { title: 'Reply sent', icon: 'check', tone: 'ok' });
+      setLastSent(reply.trim() || '(file attached)'); setReply(''); setFiles([]);
+      ToastStore.push(`Saved on the website. Now tap Send on WhatsApp or Send by email above so ${String(q.clientName || 'the client').split(' ')[0]} gets the link to read it.`, { title: 'Reply saved — notify the client', icon: 'check', tone: 'ok' });
     };
     const waDigits = String(q.phone || '').replace(/\D/g, '').replace(/^0(?=7)/, '256');
     const waLink = waDigits.length >= 10 ? 'https://wa.me/' + waDigits + '?text=' + encodeURIComponent('Hello ' + String(q.clientName || '').split(' ')[0] + ', this is KAVO Grid about your inquiry ' + q.id + '. ') : '';
+    const first = String(q.clientName || '').split(' ')[0] || 'there';
+    const lastAdmin = lastSent || ((q.thread || []).filter((m) => m.from === 'admin').slice(-1)[0] || {}).text || '';
+    const short = lastAdmin.length > 400 ? lastAdmin.slice(0, 400) + '…' : lastAdmin;
+    const note = 'Hello ' + first + ', KAVO Grid has replied to your inquiry ' + q.id + ' (' + (q.subject || '') + ').' + (short ? '\n\n"' + short + '"' : '') + '\n\nRead the full reply and any attachments, and reply to us here:\n' + link + '\n\nKAVO Grid · kavogrid.org';
+    const waNotify = link ? 'https://wa.me/' + (waDigits.length >= 10 ? waDigits : '') + '?text=' + encodeURIComponent(note) : '';
+    const mailNotify = link && q.email ? 'mailto:' + encodeURIComponent(q.email) + '?subject=' + encodeURIComponent('Reply to your inquiry ' + q.id + ' — KAVO Grid') + '&body=' + encodeURIComponent(note) : '';
+    const copyLink = () => { try { navigator.clipboard.writeText(link).then(() => ToastStore.push('Paste it into SMS, WhatsApp or email.', { title: 'Link copied', icon: 'check', tone: 'ok' })); } catch (e) {} };
+    const hasAdminReply = !!lastAdmin;
     const resolve = () => { DataStore.setInquiryStatus(q.id, 'Resolved'); onClose(); ToastStore.push(`${q.id} marked resolved.`, { title: 'Inquiry resolved', icon: 'check', tone: 'ok' }); };
     const Bubble = ({ admin, who, when, text, atts }) => (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: admin ? 'flex-end' : 'flex-start', gap: 5 }}>
@@ -502,11 +521,20 @@
           {waLink && <a href={waLink} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 800, color: '#128C4A', background: '#E6F6EC', padding: '6px 11px', borderRadius: 999, textDecoration: 'none' }}>WhatsApp</a>}
           <Pill status={q.status} />
         </div>
-        {/* v33: where the client reads our replies */}
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: q.gh ? T.amberInk : T.sub, background: q.gh ? '#FFF6E0' : T.surface, border: `1px solid ${q.gh ? '#F2D79B' : T.line}`, borderRadius: 10, padding: '8px 12px', marginBottom: 14, lineHeight: 1.45 }}>
-          {q.gh
-            ? 'Sent without signing in. Your reply shows in the Messages icon on the browser they used. If they don\'t answer within a day, also reach them by email or WhatsApp.'
-            : 'Your reply shows in the Messages icon on kavogrid.org when they sign in with ' + (q.email || 'their email') + '.'}
+        {/* v37: make sure the client actually sees the reply */}
+        <div style={{ background: hasAdminReply ? '#EAF7EF' : T.surface, border: `1px solid ${hasAdminReply ? '#BFE5CC' : T.line}`, borderRadius: 12, padding: '11px 13px', marginBottom: 14 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, lineHeight: 1.45, marginBottom: 9 }}>
+            {hasAdminReply
+              ? 'Clients don\'t get an alert from the website. Send them the private link so they can read your reply on any phone or computer:'
+              : 'After you send your reply, send the client this private link so they can read it on any phone or computer:'}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {waNotify && <a href={waNotify} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', background: '#1FA855', padding: '8px 13px', borderRadius: 999, textDecoration: 'none' }}>Send on WhatsApp</a>}
+            {mailNotify && <a href={mailNotify} style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', background: T.blue, padding: '8px 13px', borderRadius: 999, textDecoration: 'none' }}>Send by email</a>}
+            {link && <button onClick={copyLink} style={{ fontSize: 12.5, fontWeight: 800, color: T.ink, background: '#fff', border: `1px solid ${T.line}`, padding: '7px 13px', borderRadius: 999, cursor: 'pointer', fontFamily: F }}>Copy link</button>}
+            {!link && <span style={{ fontSize: 12, fontWeight: 600, color: T.sub }}>Preparing link…</span>}
+          </div>
+          {waNotify && waDigits.length < 10 && <div style={{ fontSize: 11.5, fontWeight: 600, color: T.sub, marginTop: 7 }}>No phone number on this inquiry — WhatsApp will ask you to pick the contact.</div>}
         </div>
         <div ref={scrollRef} style={{ background: T.surface, border: `1px solid ${T.line}`, borderRadius: 12, padding: 14, marginBottom: 18, maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Bubble who={q.clientName} when={A_fmtDate(q.date)} text={body} atts={firstAtts} />
