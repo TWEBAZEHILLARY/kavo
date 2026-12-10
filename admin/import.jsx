@@ -165,6 +165,10 @@
 
     const bySku = {}; existing.forEach((p) => { if (p.sku) bySku[String(p.sku).trim().toLowerCase()] = p; });
     const seen = {};
+    // v35: also catch the same product by name (+ brand), in the catalogue and inside the file.
+    const dn = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const sameName = (a, b) => dn(a.name) && dn(a.name) === dn(b.name) && (!dn(a.brand) || !dn(b.brand) || dn(a.brand) === dn(b.brand));
+    const fileRows = [];
     const out = [];
     for (let r = hi + 1; r < aoa.length; r++) {
       const raw = aoa[r] || {};
@@ -191,7 +195,17 @@
       const skuKey = skuIn.toLowerCase();
       if (skuKey && seen[skuKey]) errs.push('Duplicate SKU inside this file');
       if (skuKey) seen[skuKey] = true;
-      const match = skuKey ? bySku[skuKey] : null;
+      let match = skuKey ? bySku[skuKey] : null;
+      const me = { name, brand: txt(o.brand) };
+      if (name && fileRows.some((x) => sameName(x, me))) errs.push('Same product appears more than once in this file');
+      if (name) fileRows.push(me);
+      if (!match && name) {
+        const byName = existing.find((p) => sameName(p, me));
+        if (byName) {
+          if (skuKey && byName.sku && dn(byName.sku) !== dn(skuIn)) errs.push(`Already in the catalogue as “${byName.name}” (SKU ${byName.sku}) — use that SKU to update it`);
+          else { match = byName; warns.push(`Already in the catalogue (SKU ${byName.sku}) — this row updates it instead of adding a copy`); }
+        }
+      }
 
       // v31: bulk uploads are imported goods unless the file says No.
       const imported = String(o.imported == null ? '' : o.imported).trim() === '' ? true : yes(o.imported);
@@ -200,7 +214,7 @@
 
       const prod = {
         id: match ? match.id : A_uid('p'),
-        name, sku: skuIn || (txt(o.brand).slice(0, 3).toUpperCase() || 'PPS') + '-' + Math.random().toString(36).slice(2, 7).toUpperCase(),
+        name, sku: (match && match.sku) || skuIn || (txt(o.brand).slice(0, 3).toUpperCase() || 'PPS') + '-' + Math.random().toString(36).slice(2, 7).toUpperCase(),
         brand: txt(o.brand), category: cat,
         regularPrice: reg || 0, salePrice: sale == null ? null : sale,
         stock: stock == null ? 0 : Math.round(stock),
@@ -306,7 +320,7 @@
         {rows && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-              {[{ n: news, l: 'New products', c: T.green, b: T.greenWash }, { n: upd, l: 'Updates by SKU', c: T.blueDk, b: T.blueWash }, { n: bad.length, l: 'Rows with errors', c: bad.length ? T.red : T.sub, b: bad.length ? T.redWash : T.surface }].map((s) => (
+              {[{ n: news, l: 'New products', c: T.green, b: T.greenWash }, { n: upd, l: 'Updates to existing', c: T.blueDk, b: T.blueWash }, { n: bad.length, l: 'Rows with errors', c: bad.length ? T.red : T.sub, b: bad.length ? T.redWash : T.surface }].map((s) => (
                 <div key={s.l} style={{ border: `1px solid ${T.line}`, borderRadius: 13, padding: '12px 14px', background: s.b }}>
                   <div style={{ fontSize: 22, fontWeight: 800, color: s.c, fontVariantNumeric: 'tabular-nums' }}>{s.n}</div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: T.sub }}>{s.l}</div>

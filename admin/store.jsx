@@ -326,6 +326,21 @@
       return excess.length;
     }
 
+    // v35: one product, one listing. Two entries are the same product when their SKUs
+    // match, or their names match (ignoring case, spaces and punctuation) and the
+    // brands match (or one brand is blank).
+    const dupNorm = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const findDuplicate = (prod, list, exceptId) => {
+      const sku = dupNorm(prod.sku), name = dupNorm(prod.name), brand = dupNorm(prod.brand);
+      return (list || []).find((x) => {
+        if (!x || x.id === (exceptId || prod.id)) return false;
+        if (sku && dupNorm(x.sku) === sku) return true;
+        const xb = dupNorm(x.brand);
+        return !!name && dupNorm(x.name) === name && (!brand || !xb || xb === brand);
+      }) || null;
+    };
+    window.A_findDuplicateProduct = (prod, exceptId) => findDuplicate(prod, state.products, exceptId);
+
     return {
       get: () => state,
       sub: (f) => { subs.add(f); return () => subs.delete(f); },
@@ -333,7 +348,10 @@
       // Products
       saveProduct: (prod) => {
         const list = state.products.slice();
-        const i = list.findIndex((x) => x.id === prod.id);
+        let i = list.findIndex((x) => x.id === prod.id);
+        // v35 safety net: a NEW product that is already in the catalogue replaces that
+        // listing (same id and SKU) instead of creating a second copy.
+        if (i < 0) { const d = findDuplicate(prod, list); if (d) { prod = { ...prod, id: d.id, sku: d.sku }; i = list.findIndex((x) => x.id === d.id); } }
         if (i >= 0) list[i] = prod; else list.unshift(prod);
         state.products = list;
         // Enforce the "max 8 featured" rule for the two capped tags. The list is
@@ -347,7 +365,15 @@
       saveProducts: (prods) => {
         const list = state.products.slice();
         const fresh = [];
-        prods.forEach((prod) => { const i = list.findIndex((x) => x.id === prod.id); if (i >= 0) list[i] = prod; else fresh.push(prod); });
+        prods.forEach((prod) => {
+          let i = list.findIndex((x) => x.id === prod.id);
+          if (i < 0) {
+            const d = findDuplicate(prod, list);
+            if (d) { prod = { ...prod, id: d.id, sku: d.sku }; i = list.findIndex((x) => x.id === d.id); }
+            else if (findDuplicate(prod, fresh)) return; // same product twice in one upload: keep the first
+          }
+          if (i >= 0) list[i] = prod; else fresh.push(prod);
+        });
         state.products = fresh.concat(list);
         enforceTagLimit('Flash Deals', 8);
         enforceTagLimit('Popular this week', 8);
