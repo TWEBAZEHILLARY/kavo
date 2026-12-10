@@ -478,7 +478,6 @@
             </div>
             <div className="ka-topbar-tools" style={{ display: 'flex', alignItems: 'center', gap: 18, color: 'rgba(255,255,255,.85)' }}>
               <CurrencySwitch theme={curTheme} size="sm" />
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="pin" size={15} /> Deliver to Kampala</span>
               <span className="ka-topbar-help" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => ModalStore.open('help')} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ModalStore.open('help'); } }}>Help</span>
             </div>
           </div>
