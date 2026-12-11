@@ -736,6 +736,18 @@
       // remember which conversation to open and re-open it after that reload.
       let pend = ''; try { pend = sessionStorage.getItem('kg_open_inq') || ''; sessionStorage.removeItem('kg_open_inq'); } catch (e) {}
       if (pend) setTimeout(() => ModalStore.open('myInquiries', { id: pend }), 1200);
+      // v43: product links for WhatsApp / Facebook catalogues: kavogrid.org/?p=<SKU or id>
+      let pq = ''; try { pq = new URLSearchParams(location.search).get('p') || ''; } catch (e) {}
+      if (pq) {
+        const want = pq.toLowerCase().replace(/\s+/g, '');
+        let tries = 0;
+        const tryOpen = () => {
+          const hit = (PRODUCTS || []).find((x) => String(x.id) === pq || String(x.sku || '').toLowerCase().replace(/\s+/g, '') === want);
+          if (hit) { ModalStore.open('productDetails', { id: hit.id }); try { const u = new URL(location.href); u.searchParams.delete('p'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (e) {} }
+          else if (++tries < 20) setTimeout(tryOpen, 500);
+        };
+        setTimeout(tryOpen, 300);
+      }
       let ak = '';
       try { ak = new URLSearchParams(location.search).get('inq') || ''; } catch (e) {}
       if (!/^ak[A-Za-z0-9_-]{20,40}$/.test(ak)) return;
@@ -1307,7 +1319,7 @@
                 ))}
               </div>
             )}
-            <div style={{ position: 'relative', flex: 1, minWidth: 0, borderRadius: 16, overflow: 'hidden', border: `1px solid ${T.line}`, background: T.surface, height: 360 }}>
+            <div className="kg-pd-main" style={{ position: 'relative', flex: 1, minWidth: 0, borderRadius: 16, overflow: 'hidden', border: `1px solid ${T.line}`, background: T.surface, height: 360 }}>
               <div key={shot} style={{ position: 'absolute', inset: 0, animation: 'kgPdFade .28s ease-out' }}><ProductShot icon={p.icon} img={cur} bg={T.surface} tint="#A6B4CC" pad={60} /></div>
               {gallery.length > 1 && <React.Fragment>
                 <button onClick={() => step(-1)} aria-label="Previous photo" style={{ ...arrow, left: 10 }}>‹</button>
@@ -2311,7 +2323,7 @@
   if (document.getElementById('kg-pd-gallery-css')) return;
   const st = document.createElement('style'); st.id = 'kg-pd-gallery-css';
   st.textContent = '@keyframes kgPdFade{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}'
-    + '@media (max-width: 760px){.kg-pd-gallery{flex-direction:column-reverse}.kg-pd-thumbs{flex-direction:row!important;overflow-x:auto}}';
+    + '@media (max-width: 760px){.kg-pd-gallery{flex-direction:column-reverse}.kg-pd-main{flex:none!important;width:100%;height:300px!important}.kg-pd-thumbs{flex-direction:row!important;overflow-x:auto}}';
   document.head.appendChild(st);
 })();
 
