@@ -135,7 +135,7 @@
         <div style={{ marginTop: 16 }}><Field label="Notes" hint="printed on the note"><Textarea rows={2} value={n.notes} onChange={(e) => setN((s) => ({ ...s, notes: e.target.value }))} placeholder="e.g. Payment in 7 days." /></Field></div>
         <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: `1px solid ${T.line}`, borderRadius: 12, flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 800, fontSize: 13.5, color: T.ink }}>EFRIS</span>
-          <span style={{ fontSize: 13, fontWeight: 600, color: T.sub, flex: 1 }}>{n.efris && n.efris.invoiced ? `Invoiced${n.efris.invoiceNo ? ' · ' + n.efris.invoiceNo : ''}${n.efris.fdn ? ' · FDN ' + n.efris.fdn : ' · FDN not added yet'}` : 'Not yet invoiced in EFRIS. After invoicing, record it here or from the EFRIS column in the Deliveries list.'}</span>
+          <span style={{ fontSize: 13, fontWeight: 600, color: T.sub, flex: 1 }}>{n.efris && n.efris.invoiced ? (() => { const docs = window.KG_efrisDocs ? window.KG_efrisDocs(n) : []; const inv = docs.filter((d) => d.kind !== 'credit'); const cr = docs.length - inv.length; return `Invoiced in EFRIS · ${inv.length} invoice${inv.length === 1 ? '' : 's'}${cr ? ' · ' + cr + ' credit note' + (cr === 1 ? '' : 's') : ''}${docs.some((d) => !d.fdn) ? ' · FDN not added yet' : ''}`; })() : 'Not yet invoiced in EFRIS. After invoicing, record it here or from the EFRIS column in the Deliveries list.'}</span>
           {existing && window.KG_EfrisModal && <Button size="sm" variant="ghost" onClick={() => setEfrisOpen(true)}>{n.efris && n.efris.invoiced ? 'Edit EFRIS details' : 'Mark as EFRIS invoiced'}</Button>}
           {!existing && <span style={{ fontSize: 12, fontWeight: 700, color: T.faint }}>save the note first</span>}
         </div>
@@ -353,6 +353,7 @@
       return true;
     }).sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
     const [efrisFor, setEfrisFor] = React.useState(null);
+    const dvals = window.KG_useDeliveryValues ? window.KG_useDeliveryValues() : {};
     const cols = [{ label: 'Note #' }, { label: 'Delivered to' }, { label: 'Date' }, { label: 'Items', align: 'right' }, { label: 'Status', align: 'center' }, { label: 'EFRIS', align: 'center' }, { label: 'Actions', align: 'right', width: 150 }];
     return (
       <div>
@@ -379,11 +380,16 @@
                 <Td align="center"><DStatus status={x.status} /></Td>
                 <Td align="center">
                   <span onClick={(e) => { e.stopPropagation(); setEfrisFor(x); }} title="Click to record the EFRIS invoice / FDN">
-                    {x.efris && x.efris.invoiced
-                      ? <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer' }}>
-                          <span style={{ fontSize: 11.5, fontWeight: 800, color: T.green, background: T.greenWash, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>✓ EFRIS invoiced</span>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, color: x.efris.fdn ? T.sub : (T.amberInk || '#9A6700'), marginTop: 3 }}>{x.efris.fdn ? 'FDN ' + x.efris.fdn : 'add FDN'}</span>
-                        </span>
+                    {x.efris && x.efris.invoiced ? (() => {
+                      const docs = window.KG_efrisDocs ? window.KG_efrisDocs(x) : [];
+                      const c = window.KG_efrisDouble ? window.KG_efrisDouble(x, dvals[x.id] || 0) : { count: 1, flag: false };
+                      const noFdn = docs.filter((d) => !d.fdn).length;
+                      return (
+                        <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer' }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 800, color: c.flag ? T.red : T.green, background: c.flag ? T.redWash : T.greenWash, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{c.flag ? '⚠ Invoiced twice?' : '✓ EFRIS invoiced'}{c.count > 1 ? ' ×' + c.count : ''}</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: noFdn ? (T.amberInk || '#9A6700') : T.sub, marginTop: 3 }}>{noFdn ? 'add FDN' : (docs.length === 1 ? 'FDN ' + docs[0].fdn : docs.length + ' FDNs' + (c.credits ? ' · ' + c.credits + ' credit' : ''))}</span>
+                        </span>);
+                    })()
                       : <span style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, border: `1.5px dashed ${T.line}`, padding: '4px 10px', borderRadius: 999, cursor: 'pointer', whiteSpace: 'nowrap' }}>Not invoiced</span>}
                   </span>
                 </Td>

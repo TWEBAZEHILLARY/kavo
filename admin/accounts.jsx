@@ -77,73 +77,126 @@
   const useCfg = () => { useStore(CfgStore); return getCfg(); };
 
   // EFRIS-invoiced delivery notes count as sales automatically (no retyping).
+  // A delivery can carry several EFRIS documents: invoices (e.g. split
+  // invoicing) and credit notes (to cancel an invoice raised by mistake).
   const useDeliveryList = () => (window.useDeliveries ? window.useDeliveries() : []);
-  function deliveryEntry(x, cfg) {
-    const e = x.efris || {};
-    const vatMode = cfg.vatRegistered === false ? 'none' : (e.vatMode || 'incl');
-    const base = { id: 'dn:' + x.id, dnId: x.id, source: 'delivery', type: 'sale', date: e.date || x.date, party: (x.client && x.client.company) || '—',
-      tin: e.tin != null && e.tin !== '' ? e.tin : ((x.client && x.client.tin) || ''), docNo: e.invoiceNo || x.number, fdn: e.fdn || '', category: 'Goods',
-      description: 'Delivery note ' + x.number, vatMode, amount: Number(e.amount) || 0, whtOn: !!e.whtOn, whtRate: Number(e.whtRate) || Number(cfg.whtRate) || 6,
-      payStatus: e.payStatus || '', method: '', createdAt: x.createdAt || '' };
-    return { ...base, ...calc(base, cfg) };
+  const efrisDocs = (x) => {
+    const e = x && x.efris; if (!e || !e.invoiced) return [];
+    if (Array.isArray(e.invoices)) return e.invoices;
+    return [{ id: 'i1', kind: 'invoice', date: e.date, invoiceNo: e.invoiceNo, fdn: e.fdn, amount: e.amount, vatMode: e.vatMode, tin: e.tin, whtOn: e.whtOn, whtRate: e.whtRate }];
+  };
+  // Signals that a delivery may have been invoiced twice.
+  function doubleCheck(x, expected) {
+    const docs = efrisDocs(x);
+    const inv = docs.filter((d) => d.kind !== 'credit'), cr = docs.filter((d) => d.kind === 'credit');
+    const net = inv.reduce((t, d) => t + (Number(d.amount) || 0), 0) - cr.reduce((t, d) => t + (Number(d.amount) || 0), 0);
+    const same = inv.some((a, i) => inv.some((b, j) => j > i && Math.abs((Number(a.amount) || 0) - (Number(b.amount) || 0)) < 1));
+    const over = expected > 0 && net > expected * 1.01 + 1;
+    return { count: inv.length, credits: cr.length, net, same: same && cr.length === 0, over, expected, flag: (same && cr.length === 0) || over };
+  }
+  function deliveryEntries(x, cfg) {
+    return efrisDocs(x).map((d) => {
+      const sign = d.kind === 'credit' ? -1 : 1;
+      const vatMode = cfg.vatRegistered === false ? 'none' : (d.vatMode || 'incl');
+      const base = { id: 'dn:' + x.id + ':' + d.id, dnId: x.id, source: 'delivery', kind: d.kind || 'invoice', type: 'sale', date: d.date || x.date, party: (x.client && x.client.company) || '—',
+        tin: d.tin != null && d.tin !== '' ? d.tin : ((x.client && x.client.tin) || ''), docNo: (d.kind === 'credit' ? 'Credit note ' : '') + (d.invoiceNo || x.number), fdn: d.fdn || '', category: 'Goods',
+        description: (d.kind === 'credit' ? 'Credit note on delivery ' : 'Delivery note ') + x.number, vatMode, amount: sign * (Number(d.amount) || 0), whtOn: d.kind !== 'credit' && !!d.whtOn,
+        whtRate: Number(d.whtRate) || Number(cfg.whtRate) || 6, payStatus: '', method: '', createdAt: x.createdAt || '' };
+      return { ...base, ...calc(base, cfg) };
+    });
   }
   function useAllEntries() {
     const list = useStore(EntryStore);
     const dns = useDeliveryList();
     const cfg = useCfg();
-    return React.useMemo(() => [...list, ...dns.filter((x) => x && x.efris && x.efris.invoiced).map((x) => deliveryEntry(x, cfg))], [list, dns, cfg.vatRegistered, cfg.vatRate, cfg.whtRate]);
+    return React.useMemo(() => [...list, ...dns.filter((x) => x && x.efris && x.efris.invoiced).flatMap((x) => deliveryEntries(x, cfg))], [list, dns, cfg.vatRegistered, cfg.vatRate, cfg.whtRate]);
+  }
+  // Expected value of a delivery (from its quotation, via the ledger).
+  function useDeliveryValues() {
+    const ledger = window.KG_useLedger ? window.KG_useLedger() : null;
+    return React.useMemo(() => { const m = {}; ((ledger && ledger.invoices) || []).forEach((i) => { if (i.type === 'dn' && i.id) m[i.id] = Math.round(i.total || 0); }); return m; }, [ledger]);
   }
 
-  // ── Mark a delivery note as invoiced in EFRIS (opened from Deliveries and
-  //    from Accounts). FDN can be added later.
+  // ── Record EFRIS invoices / credit notes for a delivery note (opened from
+  //    Deliveries and from Accounts). FDNs can be added later.
   function EfrisModal({ delivery, onClose }) {
     const cfg = useCfg();
-    const ledger = window.KG_useLedger ? window.KG_useLedger() : null;
-    const inv = ledger && (ledger.invoices || []).find((i) => i.key === 'dn:' + delivery.id);
-    const e0 = delivery.efris || {};
-    const [f, setF] = React.useState({ invoiced: e0.invoiced !== false, date: e0.date || delivery.date || todayISO(), invoiceNo: e0.invoiceNo || '', fdn: e0.fdn || '',
-      amount: e0.amount || (inv && inv.total ? Math.round(inv.total) : ''), vatMode: e0.vatMode || 'incl', tin: e0.tin != null ? e0.tin : ((delivery.client && delivery.client.tin) || ''), whtOn: !!e0.whtOn, whtRate: e0.whtRate || cfg.whtRate || 6 });
-    const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
+    const values = useDeliveryValues();
+    const expected = values[delivery.id] || 0;
     const all = useAllEntries();
-    const fdnDup = String(f.fdn).trim() && all.find((e) => e.id !== 'dn:' + delivery.id && norm(e.fdn) === norm(String(f.fdn).replace(/\s/g, '')));
-    const m = calc({ ...f, vatMode: cfg.vatRegistered === false ? 'none' : f.vatMode }, cfg);
+    const blankDoc = (kind, amount) => ({ id: A_uid('ei_'), kind, date: todayISO(), invoiceNo: '', fdn: '', amount: amount || '', vatMode: 'incl', tin: (delivery.client && delivery.client.tin) || '', whtOn: false, whtRate: cfg.whtRate || 6 });
+    const [docs, setDocs] = React.useState(() => {
+      const d = efrisDocs(delivery);
+      return d.length ? d.map((x) => ({ ...blankDoc(x.kind || 'invoice'), ...x, date: x.date || delivery.date || todayISO() })) : [{ ...blankDoc('invoice', expected || ''), date: delivery.date || todayISO() }];
+    });
+    const [invoiced, setInvoiced] = React.useState(() => !!(delivery.efris && delivery.efris.invoiced) || !delivery.efris);
+    const setDoc = (id, k, v) => setDocs((l) => l.map((d) => (d.id === id ? { ...d, [k]: v } : d)));
+    const addDoc = (kind) => setDocs((l) => [...l, blankDoc(kind, kind === 'credit' && l[l.length - 1] ? l[l.length - 1].amount : '')]);
+    const delDoc = (id) => setDocs((l) => (l.length > 1 ? l.filter((d) => d.id !== id) : l));
+    const own = (e) => String(e.id).startsWith('dn:' + delivery.id + ':');
+    const dupOf = (d) => { const f = norm(String(d.fdn || '').replace(/\s/g, '')); if (!f) return null; return all.find((e) => !own(e) && norm(e.fdn) === f) || (docs.filter((o) => norm(String(o.fdn || '').replace(/\s/g, '')) === f).length > 1 ? { party: 'another document on this delivery' } : null); };
+    const chk = doubleCheck({ efris: { invoiced: true, invoices: docs } }, expected);
     const save = () => {
-      if (f.invoiced && !(Number(f.amount) > 0)) { ToastStore.push('Enter the invoice total from EFRIS.', { title: 'Missing amount', icon: 'doc', tone: 'error' }); return; }
-      if (fdnDup) { ToastStore.push(`This FDN is already recorded (${fdnDup.party}).`, { title: 'Duplicate FDN', icon: 'lock', tone: 'error' }); return; }
+      if (invoiced) {
+        const bad = docs.find((d) => !(Number(d.amount) > 0));
+        if (bad) { ToastStore.push('Enter the total for every invoice / credit note.', { title: 'Missing amount', icon: 'doc', tone: 'error' }); return; }
+        const dup = docs.find(dupOf);
+        if (dup) { ToastStore.push(`FDN ${dup.fdn} is already recorded (${dupOf(dup).party}).`, { title: 'Duplicate FDN', icon: 'lock', tone: 'error' }); return; }
+      }
       const cur = (window.DeliveryStore.all ? window.DeliveryStore.all() : []).find((y) => y.id === delivery.id) || delivery;
-      const efris = f.invoiced ? { ...f, invoiced: true, fdn: String(f.fdn).replace(/\s/g, ''), invoiceNo: String(f.invoiceNo).trim(), amount: Number(f.amount) || 0, whtRate: Number(f.whtRate) || 0, at: new Date().toISOString() } : null;
-      const nx = { ...cur }; if (efris) nx.efris = efris; else delete nx.efris;
+      const nx = { ...cur };
+      if (invoiced) nx.efris = { invoiced: true, invoices: docs.map((d) => ({ ...d, fdn: String(d.fdn || '').replace(/\s/g, ''), invoiceNo: String(d.invoiceNo || '').trim(), amount: Number(d.amount) || 0, whtRate: Number(d.whtRate) || 0 })), at: new Date().toISOString() };
+      else delete nx.efris;
       window.DeliveryStore.save(nx);
-      ToastStore.push(efris ? `${delivery.number} marked as EFRIS invoiced${efris.fdn ? '' : ' — add the FDN when you have it'}.` : `${delivery.number} marked as not invoiced.`, { title: 'EFRIS', icon: 'check', tone: 'ok' });
+      const missing = invoiced && docs.some((d) => !String(d.fdn || '').trim());
+      ToastStore.push(invoiced ? `${delivery.number}: ${chk.count} invoice${chk.count === 1 ? '' : 's'}${chk.credits ? ` and ${chk.credits} credit note${chk.credits === 1 ? '' : 's'}` : ''} saved${missing ? ' — add the FDNs when you have them' : ''}.` : `${delivery.number} marked as not invoiced.`, { title: 'EFRIS', icon: 'check', tone: 'ok' });
       onClose();
     };
     return (
-      <Modal popup title={`EFRIS invoice · ${delivery.number}`} sub={(delivery.client && delivery.client.company) || ''} width={640} onClose={onClose}
+      <Modal popup title={`EFRIS · ${delivery.number}`} sub={(delivery.client && delivery.client.company) || ''} width={720} onClose={onClose}
         footer={<React.Fragment><Button variant="ghost" onClick={onClose}>Cancel</Button><Button icon="check" onClick={save}>Save</Button></React.Fragment>}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, fontSize: 14.5, color: T.ink, cursor: 'pointer', marginBottom: 14 }}>
-          <input type="checkbox" checked={f.invoiced} onChange={(e) => set('invoiced', e.target.checked)} style={{ width: 18, height: 18 }} />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, fontSize: 14.5, color: T.ink, cursor: 'pointer', marginBottom: 12 }}>
+          <input type="checkbox" checked={invoiced} onChange={(e) => setInvoiced(e.target.checked)} style={{ width: 18, height: 18 }} />
           This delivery has been invoiced in EFRIS
         </label>
-        {f.invoiced && (
+        {invoiced && (
           <React.Fragment>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <Field label="Invoice date"><Input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
-              <Field label="EFRIS invoice no." hint="optional"><Input value={f.invoiceNo} onChange={(e) => set('invoiceNo', e.target.value)} placeholder={delivery.number} /></Field>
-              <Field label="FDN" hint="optional — add later"><Input value={f.fdn} onChange={(e) => set('fdn', e.target.value)} placeholder="Fiscal Document Number" inputMode="numeric" /></Field>
-              <Field label="Buyer TIN" hint="optional"><Input value={f.tin} onChange={(e) => set('tin', e.target.value)} /></Field>
-              <Field label="Invoice total (UGX)" hint={inv && inv.total ? 'from the quotation — check against EFRIS' : 'as on the EFRIS invoice'}><Input type="number" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
-              <Field label="VAT">{cfg.vatRegistered === false ? <div style={{ ...window.A_field, color: T.sub }}>Not VAT registered</div> : <Select value={f.vatMode} onChange={(v) => set('vatMode', v)} options={VAT_MODES.filter((o) => o.value !== 'none')} />}</Field>
+            {expected > 0 && <div style={{ fontSize: 13, fontWeight: 700, color: T.sub, marginBottom: 10 }}>Delivery value from the quotation: <b style={{ color: T.ink }}>{ugx(expected)}</b> · invoiced (after credit notes): <b style={{ color: chk.over ? T.red : T.ink }}>{ugx(chk.net)}</b></div>}
+            {chk.same && <Note tone="red">Two invoices on this delivery have the same amount — it looks <b>invoiced twice</b>. If one was a mistake, issue a credit note in EFRIS and record it here with "+ Credit note", so the extra VAT is removed from your return.</Note>}
+            {!chk.same && chk.over && <Note tone="red">Invoiced {ugx(chk.net)} but the delivery is worth {ugx(expected)} — check for a double invoice. Record any EFRIS credit note with "+ Credit note".</Note>}
+            {docs.map((d, i) => {
+              const m = calc({ ...d, vatMode: cfg.vatRegistered === false ? 'none' : d.vatMode }, cfg);
+              const dup = dupOf(d); const cr = d.kind === 'credit';
+              return (
+                <div key={d.id} style={{ border: `1.5px solid ${cr ? T.red : T.line}`, borderRadius: 14, padding: 14, marginBottom: 12, background: cr ? T.redWash + '55' : '#fff' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
+                    <span style={{ fontWeight: 800, fontSize: 14, color: cr ? T.red : T.ink }}>{cr ? 'Credit note' : `Invoice ${docs.filter((x, j) => j <= i && x.kind !== 'credit').length}`}</span>
+                    <div style={{ flex: 1 }} />
+                    {docs.length > 1 && <IconBtn icon="minus" tone="danger" title="Remove" onClick={() => delDoc(d.id)} />}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                    <Field label="Date"><Input type="date" value={d.date} onChange={(e) => setDoc(d.id, 'date', e.target.value)} /></Field>
+                    <Field label={cr ? 'Credit note no.' : 'EFRIS invoice no.'} hint="optional"><Input value={d.invoiceNo} onChange={(e) => setDoc(d.id, 'invoiceNo', e.target.value)} /></Field>
+                    <Field label="FDN" hint="optional — add later"><Input value={d.fdn} onChange={(e) => setDoc(d.id, 'fdn', e.target.value)} inputMode="numeric" style={dup ? { borderColor: T.red } : undefined} /></Field>
+                    <Field label="Total incl. VAT (UGX)"><Input type="number" value={d.amount} onChange={(e) => setDoc(d.id, 'amount', e.target.value)} /></Field>
+                    <Field label="VAT">{cfg.vatRegistered === false ? <div style={{ ...window.A_field, color: T.sub }}>Not VAT registered</div> : <Select value={d.vatMode} onChange={(v) => setDoc(d.id, 'vatMode', v)} options={VAT_MODES.filter((o) => o.value !== 'none')} />}</Field>
+                    <Field label="Buyer TIN" hint="optional"><Input value={d.tin} onChange={(e) => setDoc(d.id, 'tin', e.target.value)} /></Field>
+                  </div>
+                  <div style={{ display: 'flex', gap: 16, marginTop: 10, fontSize: 13, fontWeight: 700, color: T.sub, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span>Excl. VAT <b style={{ color: T.ink }}>{cr ? '−' : ''}{num(m.net)}</b></span><span>VAT <b style={{ color: T.ink }}>{cr ? '−' : ''}{num(m.vat)}</b></span>
+                    {!cr && <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={!!d.whtOn} onChange={(e) => setDoc(d.id, 'whtOn', e.target.checked)} /> Customer withheld tax ({d.whtRate}%)</label>}
+                  </div>
+                  {dup && <div style={{ marginTop: 8, fontSize: 12.5, fontWeight: 800, color: T.red }}>This FDN is already recorded ({dup.party}).</div>}
+                </div>
+              );
+            })}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button size="sm" variant="ghost" icon="plus" onClick={() => addDoc('invoice')}>Another invoice</Button>
+              <Button size="sm" variant="ghost" icon="plus" onClick={() => addDoc('credit')}>Credit note</Button>
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13.5, color: T.ink, cursor: 'pointer', marginTop: 12 }}>
-              <input type="checkbox" checked={f.whtOn} onChange={(e) => set('whtOn', e.target.checked)} /> Customer withheld tax (WHT {f.whtRate}%)
-            </label>
-            <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: 13.5, fontWeight: 700, color: T.sub, flexWrap: 'wrap' }}>
-              <span>Excl. VAT <b style={{ color: T.ink }}>{num(m.net)}</b></span><span>VAT <b style={{ color: T.ink }}>{num(m.vat)}</b></span><span>Total <b style={{ color: T.ink }}>{num(m.gross)}</b></span>
-            </div>
-            {fdnDup && <div style={{ marginTop: 10 }}><Note tone="red">This FDN is already recorded for {fdnDup.party}.</Note></div>}
           </React.Fragment>
         )}
-        <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 14 }}>Invoiced deliveries are added to Accounts as sales automatically and show up in the VAT return.</div>
+        <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 14, lineHeight: 1.5 }}>Use "Another invoice" when a delivery is genuinely split over two EFRIS invoices. If it was invoiced twice by mistake, cancel it in EFRIS with a credit note and record the credit note here — it reduces your sales and output VAT.</div>
       </Modal>
     );
   }
@@ -414,7 +467,7 @@
                   <Td align="right">{num(e.net)}</Td>
                   <Td align="right"><span title={issue ? 'Not claimable: ' + issue : ''} style={{ color: issue ? T.red : T.ink }}>{num(e.vat)}</span></Td>
                   <Td align="right" style={{ fontWeight: 800 }}>{num(e.gross)}</Td>
-                  <Td>{e.source === 'delivery' ? <span style={{ fontSize: 11.5, fontWeight: 800, color: T.green, background: T.greenWash, padding: '3px 8px', borderRadius: 999 }}>EFRIS</span> : <span style={{ fontSize: 12, fontWeight: 800, color: e.payStatus === 'Paid' ? T.green : T.amberInk || '#9A6700' }}>{e.payStatus}</span>}</Td>
+                  <Td>{e.source === 'delivery' ? <span style={{ fontSize: 11.5, fontWeight: 800, color: e.kind === 'credit' ? T.red : T.green, background: e.kind === 'credit' ? T.redWash : T.greenWash, padding: '3px 8px', borderRadius: 999 }}>{e.kind === 'credit' ? 'Credit note' : 'EFRIS'}</span> : <span style={{ fontSize: 12, fontWeight: 800, color: e.payStatus === 'Paid' ? T.green : T.amberInk || '#9A6700' }}>{e.payStatus}</span>}</Td>
                   <Td>{e.source === 'delivery' ? <span style={{ fontSize: 11, fontWeight: 800, color: T.sub }}>From delivery</span> : <span onClick={(ev) => ev.stopPropagation()}><IconBtn icon="minus" title="Delete" tone="danger" onClick={() => del(e)} /></span>}</Td>
                 </Row>
               );
@@ -496,6 +549,7 @@
   // ── Tax returns ──────────────────────────────────────────────────────────
   function VatReturn({ ym, onEfris }) {
     const dns = useDeliveryList();
+    const dvals = useDeliveryValues();
     const all = useAllEntries();
     const cfg = useCfg();
     if (cfg.vatRegistered === false) return <Note>You've marked KAVO Grid as <b>not VAT registered</b>, so there is no VAT return to file. Change this in Accounts › Settings if you register.</Note>;
@@ -536,12 +590,18 @@
               : bad.map((e) => <Line key={e.id} label={`${shortDate(e.date)} · ${e.party} — ${inputIssue(e, ym, cfg)}`} value={num(e.vat)} tone="red" />)}
             {(() => {
               const notInv = dns.filter((x) => x.status === 'Delivered' && monthOf(x.date) === ym && !(x.efris && x.efris.invoiced));
-              const noFdn = sales.filter((e) => e.source === 'delivery' && !e.fdn);
+              const noFdn = sales.filter((e, i, arr) => e.source === 'delivery' && !e.fdn && arr.findIndex((y) => y.dnId === e.dnId && y.source === 'delivery' && !y.fdn) === i);
+              const dbl = dns.filter((x) => efrisDocs(x).some((d) => monthOf(d.date || x.date) === ym) && doubleCheck(x, dvals[x.id] || 0).flag);
               return (
                 <React.Fragment>
                   <div style={{ fontWeight: 800, fontSize: 14, margin: '16px 0 4px' }}>Deliveries — EFRIS check</div>
                   <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginBottom: 4 }}>{sales.filter((e) => e.source === 'delivery').length} EFRIS-invoiced deliveries are included in sales above.</div>
-                  {notInv.length === 0 && noFdn.length === 0 && <div style={{ color: T.green, fontWeight: 700, fontSize: 13.5, padding: '6px 0' }}>Every delivered note this month is invoiced in EFRIS.</div>}
+                  {dbl.map((x) => { const c = doubleCheck(x, dvals[x.id] || 0); return (
+                    <div key={'d' + x.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+                      <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.ink }}>{x.number} · {x.client && x.client.company} — <span style={{ color: T.red, fontWeight: 800 }}>{c.same ? `invoiced ${c.count} times with the same amount` : `invoiced ${num(c.net)} vs value ${num(c.expected)}`}</span></span>
+                      {onEfris && <Button size="sm" variant="ghost" onClick={() => onEfris(x)}>Check</Button>}
+                    </div>); })}
+                  {notInv.length === 0 && noFdn.length === 0 && dbl.length === 0 && <div style={{ color: T.green, fontWeight: 700, fontSize: 13.5, padding: '6px 0' }}>Every delivered note this month is invoiced in EFRIS.</div>}
                   {notInv.map((x) => (
                     <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
                       <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.ink }}>{x.number} · {x.client && x.client.company} — <span style={{ color: T.red, fontWeight: 800 }}>not invoiced in EFRIS</span></span>
@@ -745,5 +805,5 @@
     );
   }
 
-  Object.assign(window, { KG_EfrisModal: EfrisModal, AdminAccounts, A_accountsCalc: calc, A_accountsSummarise: summarise });
+  Object.assign(window, { KG_EfrisModal: EfrisModal, KG_efrisDocs: efrisDocs, KG_efrisDouble: doubleCheck, KG_useDeliveryValues: useDeliveryValues, AdminAccounts, A_accountsCalc: calc, A_accountsSummarise: summarise });
 })();
