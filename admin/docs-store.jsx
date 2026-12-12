@@ -123,10 +123,11 @@
 
   // ── Delivery Note ────────────────────────────────────────────────────────
   function buildDeliveryPage(n, copyLabel) {
+    const hasBrand = (n.items || []).some((it) => String(it.brand || '').trim());
     const rows = (n.items || []).map((it, i) => `
       <tr>
         <td class="c">${i + 1}</td>
-        <td class="mono">${esc(it.code) || '—'}</td>
+        <td class="mono">${esc(it.code) || '—'}</td>${hasBrand ? `<td>${esc(it.brand) || '—'}</td>` : ''}
         <td class="pn">${esc(it.description)}</td>
         <td class="r">${Number(it.qty || 0).toLocaleString('en-US')}</td>
         <td class="c">${esc(it.uom) || '—'}</td>
@@ -160,8 +161,8 @@
         </div>
       </div>
       <table class="pd-items">
-        <thead><tr><th class="c">#</th><th>Product Code</th><th>Description</th><th class="r">Qty</th><th class="c">UOM</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="5" class="c muted">No items</td></tr>'}</tbody>
+        <thead><tr><th class="c">#</th><th>Product Code</th>${hasBrand ? '<th>Brand</th>' : ''}<th>Description</th><th class="r">Qty</th><th class="c">UOM</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="${hasBrand ? 6 : 5}" class="c muted">No items</td></tr>`}</tbody>
       </table>
       ${n.notes ? `<div class="pd-notes"><div class="pd-lbl">Notes</div><div>${esc(n.notes)}</div></div>` : ''}
       <div class="pd-prepared">Prepared by: <strong>${esc(n.preparedBy) || '—'}</strong></div>
@@ -179,11 +180,11 @@
   function buildLPOPage(o, copyLabel) {
     const t = lpoTotals(o);
     const cur = o.currency || 'UGX';
+    const hasBrand = (o.items || []).some((it) => String(it.brand || '').trim());
     const rows = (o.items || []).map((it, i) => `
       <tr>
         <td class="c">${i + 1}</td>
-        <td class="mono">${esc(it.code) || '—'}</td>
-        <td>${esc(it.brand) || '—'}</td>
+        <td class="mono">${esc(it.code) || '—'}</td>${hasBrand ? `<td>${esc(it.brand) || '—'}</td>` : ''}
         <td>${esc(it.description)}</td>
         <td class="c">${esc(it.uom) || '—'}</td>
         <td class="r">${Number(it.qty || 0).toLocaleString('en-US')}</td>
@@ -210,8 +211,8 @@
         </div>
       </div>
       <table class="pd-items">
-        <thead><tr><th class="c">#</th><th>Item Code</th><th>Brand</th><th>Description</th><th class="c">UOM</th><th class="r">Qty</th><th class="r">Unit Price</th><th class="r">Amount</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="8" class="c muted">No items</td></tr>'}</tbody>
+        <thead><tr><th class="c">#</th><th>Item Code</th>${hasBrand ? '<th>Brand</th>' : ''}<th>Description</th><th class="c">UOM</th><th class="r">Qty</th><th class="r">Unit Price</th><th class="r">Amount</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="${hasBrand ? 8 : 7}" class="c muted">No items</td></tr>`}</tbody>
       </table>
       <div class="pd-bottom">
         <div>

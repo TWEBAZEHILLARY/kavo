@@ -36,8 +36,9 @@
 
   // ── Printable receipt sheet ──────────────────────────────────────────────
   function receiptHTML(r) {
+    const hasBrand = (r.items || []).some((l) => String(l.brand || '').trim());
     const rows = (r.items || []).map((l, i) => `<tr>
-      <td class="c">${i + 1}</td><td class="pn">${esc(l.name)}</td>
+      <td class="c">${i + 1}</td><td class="pn">${esc(l.name)}</td>${hasBrand ? `<td>${esc(l.brand) || '—'}</td>` : ''}
       <td class="r">${(Number(l.qty) || 0).toLocaleString('en-US')}</td>
       <td class="r">${money(l.price)}</td><td class="r">${money(lineTotal(l))}</td></tr>`).join('');
     const total = totalOf(r);
@@ -119,8 +120,8 @@ ${r.orderId ? `<div class="fact"><span>${r.sourceType === 'dn' ? 'Delivery note'
 ${r.quoteRef ? `<div class="fact"><span>Quotation</span><strong>${esc(r.quoteRef)}</strong></div>` : ''}
 ${r.paymentType ? `<div class="fact"><span>Payment</span><strong>${r.paymentType === 'Full' ? (prev > 0 ? 'Final payment' : 'Full payment') : 'Part payment'}</strong></div>` : ''}
 <div class="fact"><span>Issued by</span><strong>${esc(r.issuedBy || 'KAVO')}</strong></div></div></div>
-<table class="items"><thead><tr><th class="c">#</th><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead>
-<tbody>${rows || '<tr><td colspan="5" class="c">No items</td></tr>'}</tbody></table>
+<table class="items"><thead><tr><th class="c">#</th><th>Description</th>${hasBrand ? '<th>Brand</th>' : ''}<th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead>
+<tbody>${rows || `<tr><td colspan="${hasBrand ? 6 : 5}" class="c">No items</td></tr>`}</tbody></table>
 <div class="bottom"><div class="note"><div class="lbl">Notes</div>
 ${r.notes ? `<p>${esc(r.notes).replace(/\n/g, '<br>')}</p>` : ''}
 <p>This receipt acknowledges the payment recorded above${balance > 0 ? `, with an outstanding balance of <strong>${money(balance)}</strong>` : ' in full'}. Goods supplied carry the applicable manufacturer warranty, handled through ${esc(COMPANY.name)}.</p>
@@ -214,7 +215,7 @@ ${balance > 0 ? `<div class="trow"><span>Balance due</span><strong class="bal">$
     const clean = () => ({
       ...f,
       clientName: String(f.clientName).trim(),
-      items: f.items.filter((l) => String(l.name).trim()).map((l) => ({ name: String(l.name).trim(), qty: Number(l.qty) || 0, price: Number(l.price) || 0 })),
+      items: f.items.filter((l) => String(l.name).trim()).map((l) => ({ name: String(l.name).trim(), ...(String(l.brand || '').trim() ? { brand: String(l.brand).trim() } : {}), qty: Number(l.qty) || 0, price: Number(l.price) || 0 })),
       discount: Number(f.discount) || 0, discountMode: f.discountMode === 'percent' ? 'percent' : 'amount',
       discountAmount: discountAmt, deliveryFee: Number(f.deliveryFee) || 0,
       amountPaid: paid, total, balance,
@@ -320,13 +321,14 @@ ${balance > 0 ? `<div class="trow"><span>Balance due</span><strong class="bal">$
         <div style={{ marginTop: 20, border: `1px solid ${T.line}`, borderRadius: 13, overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff' }}>
             <thead><tr style={{ background: T.surface, borderBottom: `1px solid ${T.line}` }}>
-              <th style={{ ...th, width: '46%' }}>Description</th><th style={{ ...th, width: 90 }}>Qty</th>
+              <th style={{ ...th, width: '40%' }}>Description</th><th style={{ ...th, width: 120 }}>Brand</th><th style={{ ...th, width: 90 }}>Qty</th>
               <th style={{ ...th, width: 140 }}>Unit price</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={{ ...th, width: 44 }}></th>
             </tr></thead>
             <tbody>
               {f.items.map((l) => (
                 <tr key={l.key} style={{ borderBottom: `1px solid ${T.lineSoft}` }}>
-                  <td style={{ padding: '8px 10px' }}><input value={l.name} onChange={(e) => setLine(l.key, 'name', e.target.value)} placeholder="Item or service supplied" style={cellIn} /></td>
+                  <td style={{ padding: '8px 10px' }}><window.ProductInput value={l.name} onChange={(v) => setLine(l.key, 'name', v)} onPick={(p) => setF((s) => ({ ...s, items: s.items.map((x) => (x.key === l.key ? { ...x, name: p.name, brand: p.brand || x.brand || '', price: (window.A_priceOf ? window.A_priceOf(p) : 0) || x.price } : x)) }))} placeholder="Type to search products…" style={cellIn} /></td>
+                  <td style={{ padding: '8px 10px' }}><input value={l.brand || ''} onChange={(e) => setLine(l.key, 'brand', e.target.value)} placeholder="optional" style={cellIn} /></td>
                   <td style={{ padding: '8px 10px' }}><input type="number" min="0" value={l.qty} onChange={(e) => setLine(l.key, 'qty', e.target.value)} style={cellIn} /></td>
                   <td style={{ padding: '8px 10px' }}><input type="number" min="0" value={l.price} onChange={(e) => setLine(l.key, 'price', e.target.value)} placeholder="0" style={cellIn} /></td>
                   <td style={{ padding: '8px 10px', textAlign: 'right', fontSize: 13.5, fontWeight: 800, color: T.ink, fontVariantNumeric: 'tabular-nums' }}>{A_money(lineTotal(l))}</td>

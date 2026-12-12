@@ -67,6 +67,7 @@
     };
     const setItem = (i, k, v) => setQ((s) => { const items = s.items.slice(); items[i] = { ...items[i], [k]: v }; return { ...s, items }; });
     const addItem = () => setQ((s) => ({ ...s, items: [...s.items, { code: 'ITM-' + String(s.items.length + 1).padStart(3, '0'), description: '', uom: 'Pcs', qty: 1, unitPrice: 0, vat: s.items.length ? Q_itemVat({ ...s, vatExempt: false }, s.items[s.items.length - 1]) : 'exclusive' }] }));
+    const pickItem = (i, p) => setQ((s) => { const items = s.items.slice(); const pr = (window.A_priceOf ? window.A_priceOf(p) : 0) || 0; items[i] = { ...items[i], code: p.sku || items[i].code, brand: p.brand || items[i].brand || '', description: p.name, ...(s.currency === 'UGX' && pr > 0 ? { unitPrice: pr } : {}) }; return { ...s, items }; });
     const removeItem = (i) => setQ((s) => ({ ...s, items: s.items.length > 1 ? s.items.filter((_, x) => x !== i) : s.items }));
 
     const t = Q_totalsOf(q);
@@ -151,6 +152,7 @@
             <table style={{ width: '100%', minWidth: 900, borderCollapse: 'collapse', fontFamily: F }}>
               <thead><tr style={{ background: T.surface }}>
                 <th style={{ ...head, padding: '10px 8px 10px 12px', width: 120 }}>Item code</th>
+                <th style={{ ...head, padding: '10px 8px', width: 120 }}>Brand</th>
                 <th style={{ ...head, padding: '10px 8px' }}>Description</th>
                 <th style={{ ...head, padding: '10px 8px', width: 92 }}>UOM</th>
                 <th style={{ ...head, padding: '10px 8px', width: 74, textAlign: 'right' }}>Qty</th>
@@ -163,7 +165,8 @@
                 {q.items.map((it, i) => (
                   <tr key={i} style={{ borderTop: `1px solid ${T.lineSoft}` }}>
                     <td style={{ padding: '7px 6px 7px 10px' }}><input value={it.code} onChange={(e) => setItem(i, 'code', e.target.value)} style={{ ...cell, fontFamily: F, fontWeight: 700 }} /></td>
-                    <td style={{ padding: '7px 6px' }}><input value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} placeholder="Item description" style={{ ...cell }} /></td>
+                    <td style={{ padding: '7px 6px' }}><input value={it.brand || ''} onChange={(e) => setItem(i, 'brand', e.target.value)} placeholder="optional" style={{ ...cell }} /></td>
+                    <td style={{ padding: '7px 6px' }}><window.ProductInput value={it.description} onChange={(v) => setItem(i, 'description', v)} onPick={(p) => pickItem(i, p)} placeholder="Type to search products…" style={{ ...cell }} /></td>
                     <td style={{ padding: '7px 6px' }}>
                       <select value={it.uom} onChange={(e) => setItem(i, 'uom', e.target.value)} style={{ ...cell, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', fontWeight: 700 }}>{UOMS.map((u) => <option key={u} value={u}>{u}</option>)}</select>
                     </td>

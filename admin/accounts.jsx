@@ -76,6 +76,78 @@
   const useStore = (S) => { const [v, set] = React.useState(S.get()); React.useEffect(() => S.sub(set), []); return v; };
   const useCfg = () => { useStore(CfgStore); return getCfg(); };
 
+  // EFRIS-invoiced delivery notes count as sales automatically (no retyping).
+  const useDeliveryList = () => (window.useDeliveries ? window.useDeliveries() : []);
+  function deliveryEntry(x, cfg) {
+    const e = x.efris || {};
+    const vatMode = cfg.vatRegistered === false ? 'none' : (e.vatMode || 'incl');
+    const base = { id: 'dn:' + x.id, dnId: x.id, source: 'delivery', type: 'sale', date: e.date || x.date, party: (x.client && x.client.company) || '—',
+      tin: e.tin != null && e.tin !== '' ? e.tin : ((x.client && x.client.tin) || ''), docNo: e.invoiceNo || x.number, fdn: e.fdn || '', category: 'Goods',
+      description: 'Delivery note ' + x.number, vatMode, amount: Number(e.amount) || 0, whtOn: !!e.whtOn, whtRate: Number(e.whtRate) || Number(cfg.whtRate) || 6,
+      payStatus: e.payStatus || '', method: '', createdAt: x.createdAt || '' };
+    return { ...base, ...calc(base, cfg) };
+  }
+  function useAllEntries() {
+    const list = useStore(EntryStore);
+    const dns = useDeliveryList();
+    const cfg = useCfg();
+    return React.useMemo(() => [...list, ...dns.filter((x) => x && x.efris && x.efris.invoiced).map((x) => deliveryEntry(x, cfg))], [list, dns, cfg.vatRegistered, cfg.vatRate, cfg.whtRate]);
+  }
+
+  // ── Mark a delivery note as invoiced in EFRIS (opened from Deliveries and
+  //    from Accounts). FDN can be added later.
+  function EfrisModal({ delivery, onClose }) {
+    const cfg = useCfg();
+    const ledger = window.KG_useLedger ? window.KG_useLedger() : null;
+    const inv = ledger && (ledger.invoices || []).find((i) => i.key === 'dn:' + delivery.id);
+    const e0 = delivery.efris || {};
+    const [f, setF] = React.useState({ invoiced: e0.invoiced !== false, date: e0.date || delivery.date || todayISO(), invoiceNo: e0.invoiceNo || '', fdn: e0.fdn || '',
+      amount: e0.amount || (inv && inv.total ? Math.round(inv.total) : ''), vatMode: e0.vatMode || 'incl', tin: e0.tin != null ? e0.tin : ((delivery.client && delivery.client.tin) || ''), whtOn: !!e0.whtOn, whtRate: e0.whtRate || cfg.whtRate || 6 });
+    const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
+    const all = useAllEntries();
+    const fdnDup = String(f.fdn).trim() && all.find((e) => e.id !== 'dn:' + delivery.id && norm(e.fdn) === norm(String(f.fdn).replace(/\s/g, '')));
+    const m = calc({ ...f, vatMode: cfg.vatRegistered === false ? 'none' : f.vatMode }, cfg);
+    const save = () => {
+      if (f.invoiced && !(Number(f.amount) > 0)) { ToastStore.push('Enter the invoice total from EFRIS.', { title: 'Missing amount', icon: 'doc', tone: 'error' }); return; }
+      if (fdnDup) { ToastStore.push(`This FDN is already recorded (${fdnDup.party}).`, { title: 'Duplicate FDN', icon: 'lock', tone: 'error' }); return; }
+      const cur = (window.DeliveryStore.all ? window.DeliveryStore.all() : []).find((y) => y.id === delivery.id) || delivery;
+      const efris = f.invoiced ? { ...f, invoiced: true, fdn: String(f.fdn).replace(/\s/g, ''), invoiceNo: String(f.invoiceNo).trim(), amount: Number(f.amount) || 0, whtRate: Number(f.whtRate) || 0, at: new Date().toISOString() } : null;
+      const nx = { ...cur }; if (efris) nx.efris = efris; else delete nx.efris;
+      window.DeliveryStore.save(nx);
+      ToastStore.push(efris ? `${delivery.number} marked as EFRIS invoiced${efris.fdn ? '' : ' — add the FDN when you have it'}.` : `${delivery.number} marked as not invoiced.`, { title: 'EFRIS', icon: 'check', tone: 'ok' });
+      onClose();
+    };
+    return (
+      <Modal popup title={`EFRIS invoice · ${delivery.number}`} sub={(delivery.client && delivery.client.company) || ''} width={640} onClose={onClose}
+        footer={<React.Fragment><Button variant="ghost" onClick={onClose}>Cancel</Button><Button icon="check" onClick={save}>Save</Button></React.Fragment>}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 800, fontSize: 14.5, color: T.ink, cursor: 'pointer', marginBottom: 14 }}>
+          <input type="checkbox" checked={f.invoiced} onChange={(e) => set('invoiced', e.target.checked)} style={{ width: 18, height: 18 }} />
+          This delivery has been invoiced in EFRIS
+        </label>
+        {f.invoiced && (
+          <React.Fragment>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <Field label="Invoice date"><Input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+              <Field label="EFRIS invoice no." hint="optional"><Input value={f.invoiceNo} onChange={(e) => set('invoiceNo', e.target.value)} placeholder={delivery.number} /></Field>
+              <Field label="FDN" hint="optional — add later"><Input value={f.fdn} onChange={(e) => set('fdn', e.target.value)} placeholder="Fiscal Document Number" inputMode="numeric" /></Field>
+              <Field label="Buyer TIN" hint="optional"><Input value={f.tin} onChange={(e) => set('tin', e.target.value)} /></Field>
+              <Field label="Invoice total (UGX)" hint={inv && inv.total ? 'from the quotation — check against EFRIS' : 'as on the EFRIS invoice'}><Input type="number" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
+              <Field label="VAT">{cfg.vatRegistered === false ? <div style={{ ...window.A_field, color: T.sub }}>Not VAT registered</div> : <Select value={f.vatMode} onChange={(v) => set('vatMode', v)} options={VAT_MODES.filter((o) => o.value !== 'none')} />}</Field>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13.5, color: T.ink, cursor: 'pointer', marginTop: 12 }}>
+              <input type="checkbox" checked={f.whtOn} onChange={(e) => set('whtOn', e.target.checked)} /> Customer withheld tax (WHT {f.whtRate}%)
+            </label>
+            <div style={{ display: 'flex', gap: 18, marginTop: 12, fontSize: 13.5, fontWeight: 700, color: T.sub, flexWrap: 'wrap' }}>
+              <span>Excl. VAT <b style={{ color: T.ink }}>{num(m.net)}</b></span><span>VAT <b style={{ color: T.ink }}>{num(m.vat)}</b></span><span>Total <b style={{ color: T.ink }}>{num(m.gross)}</b></span>
+            </div>
+            {fdnDup && <div style={{ marginTop: 10 }}><Note tone="red">This FDN is already recorded for {fdnDup.party}.</Note></div>}
+          </React.Fragment>
+        )}
+        <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 14 }}>Invoiced deliveries are added to Accounts as sales automatically and show up in the VAT return.</div>
+      </Modal>
+    );
+  }
+
   // ── Amount maths ─────────────────────────────────────────────────────────
   function calc(e, cfg) {
     const rate = (Number(cfg.vatRate) || 18) / 100;
@@ -169,16 +241,19 @@
   // ── Entry form ───────────────────────────────────────────────────────────
   function EntryModal({ initial, onClose }) {
     const cfg = useCfg();
-    const all = useStore(EntryStore);
+    const all = useAllEntries();
     const auth = useAuth ? useAuth() : null;
     const notVat = cfg.vatRegistered === false;
     const [f, setF] = React.useState(() => ({
       id: A_uid('ac_'), type: 'purchase', date: todayISO(), party: '', tin: '', docNo: '', fdn: '', category: '', description: '',
       amount: '', vatMode: 'incl', whtOn: false, whtRate: cfg.whtRate || 6, payStatus: 'Paid', method: 'Cash', notes: '', claimMonth: '',
+      ...(initial && initial.type === 'expense' && !initial.createdAt ? { vatMode: 'none', party: '' } : {}),
       ...initial,
     }));
     const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
     const t = TYPES[f.type];
+    const [more, setMore] = React.useState(() => !!(initial && initial.createdAt && (initial.party || initial.tin || initial.description || initial.whtOn)));
+    const quick = f.type === 'expense' && !more;
     const cats = f.type === 'sale' ? cfg.saleCats : f.type === 'purchase' ? cfg.purchaseCats : cfg.expenseCats;
     const m = calc({ ...f, vatMode: notVat && f.type === 'sale' ? 'none' : f.vatMode }, cfg);
     const parties = React.useMemo(() => {
@@ -193,7 +268,8 @@
     const needsFdn = f.type !== 'sale' && !notVat && m.vat > 0 && !String(f.fdn).trim();
 
     const save = (again) => {
-      if (!String(f.party).trim()) { ToastStore.push(`Enter the ${t.party.toLowerCase()} name.`, { title: 'Missing name', icon: 'doc', tone: 'error' }); return; }
+      if (f.type !== 'expense' && !String(f.party).trim()) { ToastStore.push(`Enter the ${t.party.toLowerCase()} name.`, { title: 'Missing name', icon: 'doc', tone: 'error' }); return; }
+      if (f.type === 'expense' && !String(f.docNo).trim() && !String(f.fdn).trim()) { ToastStore.push('Enter the receipt number or the FDN on the receipt.', { title: 'Missing receipt no.', icon: 'doc', tone: 'error' }); return; }
       if (!(Number(f.amount) > 0)) { ToastStore.push('Enter the amount.', { title: 'Missing amount', icon: 'doc', tone: 'error' }); return; }
       if (!f.date) { ToastStore.push('Enter the date.', { title: 'Missing date', icon: 'doc', tone: 'error' }); return; }
       if (fdnDup) { ToastStore.push(`This FDN is already recorded (${fdnDup.party}, ${shortDate(fdnDup.date)}).`, { title: 'Duplicate FDN', icon: 'lock', tone: 'error' }); return; }
@@ -215,12 +291,28 @@
           <Button icon="check" onClick={() => save(false)}>Save entry</Button>
         </React.Fragment>}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
-          {Object.keys(TYPES).map((k) => <Chip key={k} on={f.type === k} color={TYPES[k].color} onClick={() => setF((s) => ({ ...s, type: k, category: '' }))}>{TYPES[k].label}</Chip>)}
+          {Object.keys(TYPES).map((k) => <Chip key={k} on={f.type === k} color={TYPES[k].color} onClick={() => setF((s) => ({ ...s, type: k, category: '', ...(k === 'expense' && !s.createdAt ? { vatMode: 'none' } : {}), ...(s.type === 'expense' && k !== 'expense' && !s.createdAt ? { vatMode: 'incl' } : {}) }))}>{TYPES[k].label}</Chip>)}
         </div>
+        {quick ? (
+          <React.Fragment>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+              <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
+              <Field label="Receipt no."><Input value={f.docNo} onChange={(e) => set('docNo', e.target.value)} placeholder="e.g. 004512" autoFocus /></Field>
+              <Field label="or EFRIS FDN"><Input value={f.fdn} onChange={(e) => set('fdn', e.target.value)} placeholder="FDN on the e-receipt" inputMode="numeric" /></Field>
+              <Field label="Total amount (UGX)"><Input type="number" min="0" value={f.amount} onChange={(e) => set('amount', e.target.value)} placeholder="0" /></Field>
+              <Field label="Category" hint="optional"><Select value={f.category} onChange={(v) => set('category', v)} options={[{ value: '', label: 'Choose…' }, ...cats.map((c) => ({ value: c, label: c }))]} /></Field>
+              {!notVat && <Field label="Receipt shows VAT?"><div style={{ display: 'flex', gap: 8 }}>
+                <Chip on={f.vatMode === 'incl'} onClick={() => set('vatMode', 'incl')}>Yes, 18% included</Chip>
+                <Chip on={f.vatMode !== 'incl'} onClick={() => set('vatMode', 'none')}>No</Chip></div></Field>}
+            </div>
+            <button onClick={() => setMore(true)} style={{ marginTop: 14, border: 'none', background: 'none', color: T.blue, fontWeight: 800, fontSize: 13.5, cursor: 'pointer', fontFamily: F, padding: 0 }}>+ Add more details (paid to, TIN, description, WHT) — optional</button>
+            {!notVat && f.vatMode === 'incl' && <div style={{ marginTop: 10, fontSize: 12.5, color: T.sub, fontWeight: 600 }}>To claim this VAT, URA needs the FDN and the supplier's TIN — add the TIN under "more details".</div>}
+          </React.Fragment>
+        ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
           <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></Field>
-          <Field label={t.party}>
-            <Input list="ac-parties" value={f.party} onChange={(e) => pickParty(e.target.value)} placeholder={f.type === 'sale' ? 'e.g. Roko Construction' : 'e.g. Rayi Specialised Products'} />
+          <Field label={t.party} hint={f.type === 'expense' ? 'optional' : undefined}>
+            <Input list="ac-parties" value={f.party} onChange={(e) => pickParty(e.target.value)} placeholder={f.type === 'sale' ? 'e.g. Roko Construction' : 'e.g. supplier name'} />
             <datalist id="ac-parties">{parties.map((p) => <option key={p.party} value={p.party} />)}</datalist>
           </Field>
           <Field label={(f.type === 'sale' ? 'Customer' : 'Supplier') + ' TIN'} hint={f.type === 'sale' ? 'if they have one' : 'needed to claim VAT'}><Input value={f.tin} onChange={(e) => set('tin', e.target.value)} placeholder="10-digit TIN" inputMode="numeric" /></Field>
@@ -229,7 +321,11 @@
           <Field label="Category">
             <Select value={f.category} onChange={(v) => set('category', v)} options={[{ value: '', label: 'Choose…' }, ...cats.map((c) => ({ value: c, label: c }))]} />
           </Field>
-          <Field label="Description" full><Input value={f.description} onChange={(e) => set('description', e.target.value)} placeholder={f.type === 'sale' ? 'e.g. Supply of contactors and MCBs' : 'e.g. 20 × Schneider LC1D18P7'} /></Field>
+          <Field label="Description" hint={f.type === 'expense' ? 'optional' : 'type to search products'} full>
+            {f.type === 'expense'
+              ? <Input value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Fuel for deliveries" />
+              : <window.ProductInput value={f.description} onChange={(v) => set('description', v)} onPick={(p) => set('description', [p.brand, p.name].filter(Boolean).join(' ') + (p.sku ? ' (' + p.sku + ')' : ''))} placeholder={f.type === 'sale' ? 'e.g. Supply of contactors and MCBs' : 'e.g. 20 × Schneider LC1D18P7'} style={window.A_field} />}
+          </Field>
           <Field label="Amount (UGX)"><Input type="number" min="0" value={f.amount} onChange={(e) => set('amount', e.target.value)} placeholder="0" /></Field>
           <Field label="VAT">
             {notVat && f.type === 'sale'
@@ -239,14 +335,15 @@
           <Field label="Payment status"><Select value={f.payStatus} onChange={(v) => set('payStatus', v)} options={PAY} /></Field>
           <Field label="Paid by"><Select value={f.method} onChange={(v) => set('method', v)} options={METHODS} /></Field>
         </div>
+        )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, padding: '12px 14px', border: `1px solid ${T.line}`, borderRadius: 12, flexWrap: 'wrap' }}>
+        {!quick && <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, padding: '12px 14px', border: `1px solid ${T.line}`, borderRadius: 12, flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14, color: T.ink, cursor: 'pointer' }}>
             <input type="checkbox" checked={!!f.whtOn} onChange={(e) => set('whtOn', e.target.checked)} />
             {f.type === 'sale' ? 'Customer withheld tax (WHT) from this payment' : 'I withheld tax (WHT) from this payment'}
           </label>
           {f.whtOn && <React.Fragment><span style={{ color: T.sub, fontWeight: 600 }}>Rate</span><Input type="number" value={f.whtRate} onChange={(e) => set('whtRate', e.target.value)} style={{ width: 80 }} /><span style={{ color: T.sub, fontWeight: 600 }}>% of amount excl. VAT</span></React.Fragment>}
-        </div>
+        </div>}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 14 }}>
           {[['Amount excl. VAT', m.net], ['VAT', m.vat], ['Total', m.gross], ['WHT', m.wht]].map(([l, v]) => (
@@ -263,19 +360,19 @@
           {fdnDup && <Note tone="red">This FDN is already recorded: {fdnDup.party}, {shortDate(fdnDup.date)}, {ugx(fdnDup.gross)}. The same receipt can't be entered twice.</Note>}
           {docDup && <Note tone="warn">{t.doc} {f.docNo} from {f.party} is already recorded ({shortDate(docDup.date)}). Make sure this isn't a duplicate.</Note>}
         </div>
-        {f.type !== 'sale' && !notVat && (
+        {!quick && f.type !== 'sale' && !notVat && (
           <Field label="Claim input VAT in month" hint="leave as invoice month unless claiming late (max 6 months)">
             <Input type="month" value={f.claimMonth || monthOf(f.date)} onChange={(e) => set('claimMonth', e.target.value === monthOf(f.date) ? '' : e.target.value)} style={{ maxWidth: 240 }} />
           </Field>
         )}
-        <div style={{ marginTop: 14 }}><Field label="Notes"><Textarea rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Optional" /></Field></div>
+        {!quick && <div style={{ marginTop: 14 }}><Field label="Notes"><Textarea rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Optional" /></Field></div>}
       </Modal>
     );
   }
 
   // ── Entries list ─────────────────────────────────────────────────────────
   function EntriesTab({ month, setMonth, openNew, openEdit }) {
-    const all = useStore(EntryStore);
+    const all = useAllEntries();
     const cfg = useCfg();
     const [type, setType] = React.useState('all');
     const [q, setQ] = React.useState('');
@@ -311,14 +408,14 @@
                 <Row key={e.id} i={i} onClick={() => openEdit(e)}>
                   <Td style={{ whiteSpace: 'nowrap' }}>{shortDate(e.date)}</Td>
                   <Td><TypeTag type={e.type} /></Td>
-                  <Td><div style={{ fontWeight: 800 }}>{e.party}</div><div style={{ fontSize: 12, color: T.sub }}>{[e.category, e.tin && 'TIN ' + e.tin].filter(Boolean).join(' · ')}</div></Td>
+                  <Td><div style={{ fontWeight: 800 }}>{e.party || e.category || 'Expense'}</div><div style={{ fontSize: 12, color: T.sub }}>{[e.category, e.tin && 'TIN ' + e.tin].filter(Boolean).join(' · ')}</div></Td>
                   <Td>{e.docNo || <span style={{ color: T.faint }}>—</span>}</Td>
                   <Td>{e.fdn ? <span style={{ fontVariantNumeric: 'tabular-nums' }}>{e.fdn}</span> : (e.type !== 'sale' && e.vat > 0 ? <span style={{ color: T.red, fontWeight: 800, fontSize: 12 }}>Missing</span> : <span style={{ color: T.faint }}>—</span>)}</Td>
                   <Td align="right">{num(e.net)}</Td>
                   <Td align="right"><span title={issue ? 'Not claimable: ' + issue : ''} style={{ color: issue ? T.red : T.ink }}>{num(e.vat)}</span></Td>
                   <Td align="right" style={{ fontWeight: 800 }}>{num(e.gross)}</Td>
-                  <Td><span style={{ fontSize: 12, fontWeight: 800, color: e.payStatus === 'Paid' ? T.green : T.amberInk || '#9A6700' }}>{e.payStatus}</span></Td>
-                  <Td><span onClick={(ev) => ev.stopPropagation()}><IconBtn icon="minus" title="Delete" tone="red" onClick={() => del(e)} /></span></Td>
+                  <Td>{e.source === 'delivery' ? <span style={{ fontSize: 11.5, fontWeight: 800, color: T.green, background: T.greenWash, padding: '3px 8px', borderRadius: 999 }}>EFRIS</span> : <span style={{ fontSize: 12, fontWeight: 800, color: e.payStatus === 'Paid' ? T.green : T.amberInk || '#9A6700' }}>{e.payStatus}</span>}</Td>
+                  <Td>{e.source === 'delivery' ? <span style={{ fontSize: 11, fontWeight: 800, color: T.sub }}>From delivery</span> : <span onClick={(ev) => ev.stopPropagation()}><IconBtn icon="minus" title="Delete" tone="danger" onClick={() => del(e)} /></span>}</Td>
                 </Row>
               );
             })}
@@ -334,7 +431,7 @@
 
   // ── Overview ─────────────────────────────────────────────────────────────
   function OverviewTab({ month, setMonth, go }) {
-    const all = useStore(EntryStore);
+    const all = useAllEntries();
     const cfg = useCfg();
     const receipts = window.useReceipts ? window.useReceipts() : [];
     const ym = month.length === 7 ? month : monthOf(todayISO());
@@ -397,8 +494,9 @@
   }
 
   // ── Tax returns ──────────────────────────────────────────────────────────
-  function VatReturn({ ym }) {
-    const all = useStore(EntryStore);
+  function VatReturn({ ym, onEfris }) {
+    const dns = useDeliveryList();
+    const all = useAllEntries();
     const cfg = useCfg();
     if (cfg.vatRegistered === false) return <Note>You've marked KAVO Grid as <b>not VAT registered</b>, so there is no VAT return to file. Change this in Accounts › Settings if you register.</Note>;
     const sales = all.filter((e) => e.type === 'sale' && monthOf(e.date) === ym);
@@ -436,6 +534,29 @@
             <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>Fix before filing</div>
             {bad.length === 0 ? <div style={{ color: T.green, fontWeight: 700, fontSize: 14, padding: '8px 0' }}>Every purchase with VAT this month has an FDN and supplier TIN.</div>
               : bad.map((e) => <Line key={e.id} label={`${shortDate(e.date)} · ${e.party} — ${inputIssue(e, ym, cfg)}`} value={num(e.vat)} tone="red" />)}
+            {(() => {
+              const notInv = dns.filter((x) => x.status === 'Delivered' && monthOf(x.date) === ym && !(x.efris && x.efris.invoiced));
+              const noFdn = sales.filter((e) => e.source === 'delivery' && !e.fdn);
+              return (
+                <React.Fragment>
+                  <div style={{ fontWeight: 800, fontSize: 14, margin: '16px 0 4px' }}>Deliveries — EFRIS check</div>
+                  <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginBottom: 4 }}>{sales.filter((e) => e.source === 'delivery').length} EFRIS-invoiced deliveries are included in sales above.</div>
+                  {notInv.length === 0 && noFdn.length === 0 && <div style={{ color: T.green, fontWeight: 700, fontSize: 13.5, padding: '6px 0' }}>Every delivered note this month is invoiced in EFRIS.</div>}
+                  {notInv.map((x) => (
+                    <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+                      <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.ink }}>{x.number} · {x.client && x.client.company} — <span style={{ color: T.red, fontWeight: 800 }}>not invoiced in EFRIS</span></span>
+                      {onEfris && <Button size="sm" variant="ghost" onClick={() => onEfris(x)}>Mark invoiced</Button>}
+                    </div>
+                  ))}
+                  {noFdn.map((e) => (
+                    <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+                      <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: T.ink }}>{e.docNo} · {e.party} — <span style={{ color: T.amberInk || '#9A6700', fontWeight: 800 }}>FDN not added yet</span></span>
+                      {onEfris && <Button size="sm" variant="ghost" onClick={() => { const x = dns.find((y) => y.id === e.dnId); if (x) onEfris(x); }}>Add FDN</Button>}
+                    </div>
+                  ))}
+                </React.Fragment>
+              );
+            })()}
             <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 12, lineHeight: 1.55 }}>
               Input VAT is only allowed with an EFRIS e-invoice or e-receipt, and must be claimed within 6 months of the invoice date. To claim an older invoice, open it and set "Claim input VAT in month".
             </div>
@@ -446,7 +567,7 @@
   }
 
   function WhtReturn({ ym }) {
-    const all = useStore(EntryStore);
+    const all = useAllEntries();
     const pay = all.filter((e) => e.type !== 'sale' && e.wht > 0 && monthOf(e.date) === ym);
     const cred = all.filter((e) => e.type === 'sale' && e.wht > 0 && monthOf(e.date) === ym);
     const tp = pay.reduce((t, e) => t + e.wht, 0), tc = cred.reduce((t, e) => t + e.wht, 0);
@@ -471,7 +592,7 @@
   }
 
   function IncomeTax({ fy }) {
-    const all = useStore(EntryStore);
+    const all = useAllEntries();
     const cfg = useCfg();
     const fyc = (cfg.fy || {})[fy] || {};
     const [f, setF] = React.useState({ opening: fyc.opening || '', closing: fyc.closing || '', provisional: fyc.provisional || '' });
@@ -524,8 +645,8 @@
     );
   }
 
-  function TaxTab({ month, setMonth }) {
-    const all = useStore(EntryStore);
+  function TaxTab({ month, setMonth, onEfris }) {
+    const all = useAllEntries();
     const [sub, setSub] = React.useState('vat');
     const ym = month.length === 7 ? month : monthOf(todayISO());
     const [fy, setFy] = React.useState(fyOf(ym));
@@ -540,7 +661,7 @@
           {sub === 'income' ? <Select value={String(fy)} onChange={(v) => setFy(Number(v))} width={180} options={fys.map((y) => ({ value: String(y), label: fyLabel(y) }))} />
             : <Select value={ym} onChange={setMonth} width={200} options={monthOptions(all)} />}
         </div>
-        {sub === 'vat' && <VatReturn ym={ym} />}
+        {sub === 'vat' && <VatReturn ym={ym} onEfris={onEfris} />}
         {sub === 'wht' && <WhtReturn ym={ym} />}
         {sub === 'income' && <IncomeTax fy={fy} />}
       </div>
@@ -585,7 +706,10 @@
     const [tab, setTab] = React.useState('overview');
     const [month, setMonth] = React.useState(monthOf(todayISO()));
     const [edit, setEdit] = React.useState(null);
+    const [efris, setEfris] = React.useState(null);
+    const dns = useDeliveryList();
     const openNew = (type) => setEdit({ type });
+    const openEdit = (e) => { if (e.source === 'delivery') { const x = dns.find((y) => y.id === e.dnId); if (x) setEfris(x); } else setEdit(e); };
     const go = (t) => setTab(t);
     const TABS = [{ id: 'overview', label: 'Overview' }, { id: 'entries', label: 'Sales, purchases & expenses' }, { id: 'tax', label: 'Tax returns' }, { id: 'settings', label: 'Settings' }];
     return (
@@ -612,13 +736,14 @@
           ))}
         </div>
         {tab === 'overview' && <OverviewTab month={month} setMonth={setMonth} go={go} />}
-        {tab === 'entries' && <EntriesTab month={month} setMonth={setMonth} openNew={openNew} openEdit={(e) => setEdit(e)} />}
-        {tab === 'tax' && <TaxTab month={month} setMonth={setMonth} />}
+        {tab === 'entries' && <EntriesTab month={month} setMonth={setMonth} openNew={openNew} openEdit={openEdit} />}
+        {tab === 'tax' && <TaxTab month={month} setMonth={setMonth} onEfris={setEfris} />}
         {tab === 'settings' && <SettingsTab />}
         {edit && <EntryModal initial={edit} onClose={() => setEdit(null)} />}
+        {efris && <EfrisModal delivery={efris} onClose={() => setEfris(null)} />}
       </div>
     );
   }
 
-  Object.assign(window, { AdminAccounts, A_accountsCalc: calc, A_accountsSummarise: summarise });
+  Object.assign(window, { KG_EfrisModal: EfrisModal, AdminAccounts, A_accountsCalc: calc, A_accountsSummarise: summarise });
 })();

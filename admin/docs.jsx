@@ -40,11 +40,12 @@
       return { id: 'dn_' + Math.random().toString(36).slice(2, 9), seq, number, date: Q_todayISO(),
         client: { company: '', tin: '', phone: '', address: '', email: '' }, customerRef: '',
         preparedBy: auth.signature || auth.name, notes: '',
-        items: [{ code: '', itemNo: '', description: '', qty: 1, uom: 'Pcs' }],
+        items: [{ code: '', itemNo: '', brand: '', description: '', qty: 1, uom: 'Pcs' }],
         status: 'Draft', createdAt: new Date().toISOString() };
     };
     const [n, setN] = React.useState(() => existing ? JSON.parse(JSON.stringify(existing)) : { ...blank(), ...(prefill || {}) });
     const [err, setErr] = React.useState('');
+    const [efrisOpen, setEfrisOpen] = React.useState(false);
     const clientLabel = (c) => (c && (c.companyName || c.name)) || '';
     const onCompany = (e) => {
       const v = e.target.value;
@@ -57,7 +58,8 @@
     };
     const setClient = (k) => (e) => setN((s) => ({ ...s, client: { ...s.client, [k]: e.target.value } }));
     const setItem = (i, k, v) => setN((s) => { const items = s.items.slice(); items[i] = { ...items[i], [k]: v }; return { ...s, items }; });
-    const addItem = () => setN((s) => ({ ...s, items: [...s.items, { code: '', itemNo: '', description: '', qty: 1, uom: 'Pcs' }] }));
+    const addItem = () => setN((s) => ({ ...s, items: [...s.items, { code: '', itemNo: '', brand: '', description: '', qty: 1, uom: 'Pcs' }] }));
+    const pickItem = (i, p) => setN((s) => { const items = s.items.slice(); items[i] = { ...items[i], code: p.sku || items[i].code, brand: p.brand || items[i].brand || '', description: p.name }; return { ...s, items }; });
     const removeItem = (i) => setN((s) => ({ ...s, items: s.items.length > 1 ? s.items.filter((_, x) => x !== i) : s.items }));
 
     const validate = () => {
@@ -109,6 +111,7 @@
             <table style={{ width: '100%', minWidth: 680, borderCollapse: 'collapse', fontFamily: F }}>
               <thead><tr style={{ background: T.surface }}>
                 <th style={{ ...head, paddingLeft: 12, width: 150 }}>Product code</th>
+                <th style={{ ...head, width: 130 }}>Brand</th>
                 <th style={head}>Description</th>
                 <th style={{ ...head, width: 90, textAlign: 'right' }}>Qty</th>
                 <th style={{ ...head, width: 100 }}>UOM</th>
@@ -118,7 +121,8 @@
                 {n.items.map((it, i) => (
                   <tr key={i} style={{ borderTop: `1px solid ${T.lineSoft}` }}>
                     <td style={{ padding: '7px 6px 7px 10px' }}><input value={it.code} onChange={(e) => setItem(i, 'code', e.target.value)} placeholder="—" style={{ ...cell, fontWeight: 700 }} /></td>
-                    <td style={{ padding: '7px 6px' }}><input value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} placeholder="Item description" style={cell} /></td>
+                    <td style={{ padding: '7px 6px' }}><input value={it.brand || ''} onChange={(e) => setItem(i, 'brand', e.target.value)} placeholder="optional" style={cell} /></td>
+                    <td style={{ padding: '7px 6px' }}><window.ProductInput value={it.description} onChange={(v) => setItem(i, 'description', v)} onPick={(p) => pickItem(i, p)} placeholder="Type to search products…" style={cell} /></td>
                     <td style={{ padding: '7px 6px' }}><input type="number" min="0" value={it.qty} onChange={(e) => setItem(i, 'qty', e.target.value)} style={numCell} /></td>
                     <td style={{ padding: '7px 6px' }}><select value={it.uom} onChange={(e) => setItem(i, 'uom', e.target.value)} style={{ ...cell, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', fontWeight: 700 }}>{UOMS.map((u) => <option key={u} value={u}>{u}</option>)}</select></td>
                     <td style={{ padding: '7px 10px 7px 6px', textAlign: 'center' }}><RemoveBtn onClick={() => removeItem(i)} can={n.items.length > 1} /></td>
@@ -129,6 +133,13 @@
           </div>
         </div>
         <div style={{ marginTop: 16 }}><Field label="Notes" hint="printed on the note"><Textarea rows={2} value={n.notes} onChange={(e) => setN((s) => ({ ...s, notes: e.target.value }))} placeholder="e.g. Payment in 7 days." /></Field></div>
+        <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: `1px solid ${T.line}`, borderRadius: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 800, fontSize: 13.5, color: T.ink }}>EFRIS</span>
+          <span style={{ fontSize: 13, fontWeight: 600, color: T.sub, flex: 1 }}>{n.efris && n.efris.invoiced ? `Invoiced${n.efris.invoiceNo ? ' · ' + n.efris.invoiceNo : ''}${n.efris.fdn ? ' · FDN ' + n.efris.fdn : ' · FDN not added yet'}` : 'Not yet invoiced in EFRIS. After invoicing, record it here or from the EFRIS column in the Deliveries list.'}</span>
+          {existing && window.KG_EfrisModal && <Button size="sm" variant="ghost" onClick={() => setEfrisOpen(true)}>{n.efris && n.efris.invoiced ? 'Edit EFRIS details' : 'Mark as EFRIS invoiced'}</Button>}
+          {!existing && <span style={{ fontSize: 12, fontWeight: 700, color: T.faint }}>save the note first</span>}
+        </div>
+        {efrisOpen && <window.KG_EfrisModal delivery={{ ...n }} onClose={() => { setEfrisOpen(false); const cur = DeliveryStore.all().find((y) => y.id === n.id); if (cur) setN((s) => { const o = { ...s }; if (cur.efris) o.efris = cur.efris; else delete o.efris; return o; }); }} />}
       </Modal>
     );
   }
@@ -161,6 +172,7 @@
     const setSup = (k) => (e) => setO((s) => ({ ...s, supplier: { ...s.supplier, [k]: e.target.value } }));
     const setItem = (i, k, v) => setO((s) => { const items = s.items.slice(); items[i] = { ...items[i], [k]: v }; return { ...s, items }; });
     const addItem = () => setO((s) => ({ ...s, items: [...s.items, { code: '', brand: '', description: '', uom: 'Pcs', qty: 1, unitPrice: 0 }] }));
+    const pickItem = (i, p) => setO((s) => { const items = s.items.slice(); items[i] = { ...items[i], code: p.sku || items[i].code, brand: p.brand || items[i].brand || '', description: p.name }; return { ...s, items }; });
     const removeItem = (i) => setO((s) => ({ ...s, items: s.items.length > 1 ? s.items.filter((_, x) => x !== i) : s.items }));
     const t = D_lpoTotals(o), cur = o.currency;
 
@@ -235,8 +247,8 @@
                 {o.items.map((it, i) => (
                   <tr key={i} style={{ borderTop: `1px solid ${T.lineSoft}` }}>
                     <td style={{ padding: '7px 6px 7px 10px' }}><input value={it.code} onChange={(e) => setItem(i, 'code', e.target.value)} placeholder="—" style={{ ...cell, fontWeight: 700 }} /></td>
-                    <td style={{ padding: '7px 6px' }}><input value={it.brand} onChange={(e) => setItem(i, 'brand', e.target.value)} placeholder="—" style={cell} /></td>
-                    <td style={{ padding: '7px 6px' }}><input value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} placeholder="Item description" style={cell} /></td>
+                    <td style={{ padding: '7px 6px' }}><input value={it.brand || ''} onChange={(e) => setItem(i, 'brand', e.target.value)} placeholder="optional" style={cell} /></td>
+                    <td style={{ padding: '7px 6px' }}><window.ProductInput value={it.description} onChange={(v) => setItem(i, 'description', v)} onPick={(p) => pickItem(i, p)} placeholder="Type to search products…" style={cell} /></td>
                     <td style={{ padding: '7px 6px' }}><select value={it.uom} onChange={(e) => setItem(i, 'uom', e.target.value)} style={{ ...cell, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', fontWeight: 700 }}>{UOMS.map((u) => <option key={u} value={u}>{u}</option>)}</select></td>
                     <td style={{ padding: '7px 6px' }}><input type="number" min="0" value={it.qty} onChange={(e) => setItem(i, 'qty', e.target.value)} style={numCell} /></td>
                     <td style={{ padding: '7px 6px' }}><input type="number" min="0" value={it.unitPrice} onChange={(e) => setItem(i, 'unitPrice', e.target.value)} style={numCell} /></td>
@@ -291,7 +303,7 @@
     client: { company: q.client.company || '', tin: q.client.tin || '', phone: q.client.phone || '', address: q.client.address || '', email: q.client.email || '' },
     customerRef: 'Quotation ' + q.number,
     fromQuote: q.number,
-    items: (q.items || []).filter((it) => String(it.description || '').trim()).map((it) => ({ code: it.code || '', itemNo: '', description: it.description || '', qty: Number(it.qty) || 0, uom: UOMS.includes(it.uom) ? it.uom : 'Pcs' })),
+    items: (q.items || []).filter((it) => String(it.description || '').trim()).map((it) => ({ code: it.code || '', itemNo: '', brand: it.brand || '', description: it.description || '', qty: Number(it.qty) || 0, uom: UOMS.includes(it.uom) ? it.uom : 'Pcs' })),
   });
   function QuotePicker({ onPick, onClose }) {
     const quotes = useQuotes();
@@ -340,7 +352,8 @@
       if (q.trim() && !(x.number + ' ' + x.client.company + ' ' + (x.customerRef || '')).toLowerCase().includes(q.trim().toLowerCase())) return false;
       return true;
     }).sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
-    const cols = [{ label: 'Note #' }, { label: 'Delivered to' }, { label: 'Date' }, { label: 'Items', align: 'right' }, { label: 'Status', align: 'center' }, { label: 'Actions', align: 'right', width: 150 }];
+    const [efrisFor, setEfrisFor] = React.useState(null);
+    const cols = [{ label: 'Note #' }, { label: 'Delivered to' }, { label: 'Date' }, { label: 'Items', align: 'right' }, { label: 'Status', align: 'center' }, { label: 'EFRIS', align: 'center' }, { label: 'Actions', align: 'right', width: 150 }];
     return (
       <div>
         <PageHead title="Deliveries" sub={`${list0.length} delivery note${list0.length === 1 ? '' : 's'} · issue, print & track`}>
@@ -364,6 +377,16 @@
                 <Td><span style={{ fontSize: 12.5, fontWeight: 600, color: T.sub }}>{Q_fmtDate(x.date)}</span></Td>
                 <Td align="right"><span style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>{x.items.length}</span></Td>
                 <Td align="center"><DStatus status={x.status} /></Td>
+                <Td align="center">
+                  <span onClick={(e) => { e.stopPropagation(); setEfrisFor(x); }} title="Click to record the EFRIS invoice / FDN">
+                    {x.efris && x.efris.invoiced
+                      ? <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer' }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 800, color: T.green, background: T.greenWash, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>✓ EFRIS invoiced</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: x.efris.fdn ? T.sub : (T.amberInk || '#9A6700'), marginTop: 3 }}>{x.efris.fdn ? 'FDN ' + x.efris.fdn : 'add FDN'}</span>
+                        </span>
+                      : <span style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, border: `1.5px dashed ${T.line}`, padding: '4px 10px', borderRadius: 999, cursor: 'pointer', whiteSpace: 'nowrap' }}>Not invoiced</span>}
+                  </span>
+                </Td>
                 <Td align="right">
                   <div style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
                     <IconBtn icon="doc" tone="blue" title="View / Edit" onClick={() => setBuilding({ existing: x })} />
@@ -376,6 +399,7 @@
           </Table>
         )}
         {building && <DeliveryBuilder existing={building.existing} prefill={building.prefill} onClose={() => setBuilding(null)} />}
+        {efrisFor && window.KG_EfrisModal && <window.KG_EfrisModal delivery={efrisFor} onClose={() => setEfrisFor(null)} />}
         {picking && <QuotePicker onClose={() => setPicking(false)} onPick={(x) => { setPicking(false); setBuilding({ prefill: quoteToDelivery(x) }); ToastStore.push(`Client and ${(x.items || []).length} item(s) copied from ${x.number}. Review and save.`, { title: 'Quotation loaded', icon: 'check', tone: 'ok' }); }} />}
         {preview && <DocPreview title={preview.number} sub={`${preview.client.company} · ${preview.status}`} html={buildDeliveryHTML(preview, ['ORIGINAL'])} onClose={() => setPreview(null)} onEdit={() => setBuilding({ existing: preview })} onPrint={() => printDelivery(preview)} />}
       </div>

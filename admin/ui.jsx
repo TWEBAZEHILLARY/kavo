@@ -279,5 +279,81 @@
     document.head.appendChild(s);
   }
 
-  Object.assign(window, { Pill, TagChip, PageHead, Card, Button, IconBtn, Search, Select, Table, Td, Row, Empty, Thumb, Field, Input, Textarea, Modal, ConfirmStore, ConfirmHost, ToastHost, A_field: fieldCss, A_lbl: lblCss });
+
+  // ── Product picker: a text input that suggests catalogue products as you
+  // type (name, SKU or brand). Picking one calls onPick(product); typing
+  // anything else still works as free text.
+  const pnorm = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function ProductInput({ value, onChange, onPick, placeholder, style, minWidth = 440 }) {
+    const d = window.useData ? window.useData() : { products: [] };
+    const [open, setOpen] = React.useState(false);
+    const [hi, setHi] = React.useState(0);
+    const [rect, setRect] = React.useState(null);
+    const ref = React.useRef(null);
+    const q = pnorm(value);
+    const results = React.useMemo(() => {
+      if (q.length < 2) return [];
+      const toks = q.split(' ');
+      const out = [];
+      (d.products || []).forEach((p) => {
+        const name = pnorm(p.name), sku = pnorm(p.sku), brand = pnorm(p.brand);
+        const hay = name + ' ' + sku + ' ' + brand;
+        if (!toks.every((t) => hay.includes(t))) return;
+        let score = (name === q ? -1 : sku === q ? 0 : sku.startsWith(q) ? 1 : name.startsWith(q) ? 2 : 3);
+        // "18" should prefer 18A over 185A: numbers that match a whole number rank higher.
+        toks.forEach((t) => { if (/^\d+$/.test(t) && !new RegExp('(^|[^0-9])' + t + '([^0-9]|$)').test(hay)) score += 2; });
+        out.push([score, name.length, p]);
+      });
+      out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      return out.slice(0, 8).map((x) => x[2]);
+    }, [q, d.products]);
+    const exact = results.length === 1 && pnorm(results[0].name) === q;
+    const show = open && results.length > 0 && !exact && rect;
+    const place = () => { if (ref.current) setRect(ref.current.getBoundingClientRect()); };
+    React.useEffect(() => {
+      if (!open) return; place();
+      const h = () => place();
+      window.addEventListener('scroll', h, true); window.addEventListener('resize', h);
+      return () => { window.removeEventListener('scroll', h, true); window.removeEventListener('resize', h); };
+    }, [open, value]);
+    const pick = (p) => { setOpen(false); onPick && onPick(p); };
+    const onKey = (e) => {
+      if (!show) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(results.length - 1, h + 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
+      else if (e.key === 'Enter') { e.preventDefault(); pick(results[Math.min(hi, results.length - 1)]); }
+      else if (e.key === 'Escape') { setOpen(false); }
+    };
+    const w = rect ? Math.max(rect.width, minWidth) : 0;
+    const left = rect ? Math.max(8, Math.min(rect.left, window.innerWidth - w - 8)) : 0;
+    const below = rect ? window.innerHeight - rect.bottom > 260 : true;
+    const price = (p) => (window.A_priceOf ? window.A_priceOf(p) : (p.salePrice || p.regularPrice)) || 0;
+    return (
+      <React.Fragment>
+        <input ref={ref} value={value || ''} placeholder={placeholder} autoComplete="off" style={style}
+          onChange={(e) => { onChange(e.target.value); setOpen(true); setHi(0); }}
+          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 160)} onKeyDown={onKey} />
+        {show && ReactDOM.createPortal(
+          <div style={{ position: 'fixed', left, width: w, ...(below ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }), maxHeight: 300, overflowY: 'auto', zIndex: 10000,
+            background: '#fff', border: `1px solid ${T.line}`, borderRadius: 12, boxShadow: '0 16px 40px rgba(11,26,51,.18)', fontFamily: F, padding: 4 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, padding: '6px 10px 4px' }}>Products — click to fill</div>
+            {results.map((p, i) => (
+              <div key={p.id || p.sku || i} onMouseDown={(e) => { e.preventDefault(); pick(p); }} onMouseEnter={() => setHi(i)}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 10px', borderRadius: 9, cursor: 'pointer', background: i === hi ? T.blueWash : '#fff' }}>
+                <div style={{ width: 34, height: 34, borderRadius: 8, border: `1px solid ${T.lineSoft}`, background: '#fff', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {p.image ? <img src={p.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : null}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: T.sub }}>{[p.brand, p.sku].filter(Boolean).join(' · ')}</div>
+                </div>
+                {price(p) > 0 && <div style={{ fontSize: 12.5, fontWeight: 800, color: T.ink, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{Number(price(p)).toLocaleString('en-US')}</div>}
+              </div>
+            ))}
+          </div>, document.body)}
+      </React.Fragment>
+    );
+  }
+
+  Object.assign(window, { ProductInput, Pill, TagChip, PageHead, Card, Button, IconBtn, Search, Select, Table, Td, Row, Empty, Thumb, Field, Input, Textarea, Modal, ConfirmStore, ConfirmHost, ToastHost, A_field: fieldCss, A_lbl: lblCss });
 })();

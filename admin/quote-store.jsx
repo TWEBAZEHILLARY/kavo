@@ -136,10 +136,11 @@
 
   function buildQuotationHTML(q) {
     const t = totalsOf(q);
+    const hasBrand = (q.items || []).some((it) => String(it.brand || '').trim());
     const rows = (q.items || []).map((it, i) => `
       <tr>
         <td class="c">${i + 1}</td>
-        <td class="mono">${esc(it.code)}</td>
+        <td class="mono">${esc(it.code)}</td>${hasBrand ? `<td>${esc(it.brand) || '—'}</td>` : ''}
         <td class="pn">${esc(it.description)}</td>
         <td class="c">${esc(it.uom)}</td>
         <td class="r">${Number(it.qty || 0).toLocaleString('en-US')}</td>
@@ -190,9 +191,9 @@
 
       <table class="pq-items">
         <thead><tr>
-          <th class="c">#</th><th>Item Code</th><th>Description</th><th class="c">UOM</th><th class="r">Qty</th><th class="r">Unit Price</th><th class="c">VAT</th><th class="r">Amount</th>
+          <th class="c">#</th><th>Item Code</th>${hasBrand ? '<th>Brand</th>' : ''}<th>Description</th><th class="c">UOM</th><th class="r">Qty</th><th class="r">Unit Price</th><th class="c">VAT</th><th class="r">Amount</th>
         </tr></thead>
-        <tbody>${rows || '<tr><td colspan="8" class="c muted">No items</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="${hasBrand ? 9 : 8}" class="c muted">No items</td></tr>'}</tbody>
       </table>
 
       <div class="pq-bottom">
