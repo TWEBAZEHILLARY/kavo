@@ -14,6 +14,7 @@
     { id: 'inquiries', label: 'Inquiries', icon: 'doc' },
     { id: 'quotes', label: 'Quotes', icon: 'download' },
     { id: 'receipts', label: 'Receipts', icon: 'check' },
+    { id: 'accounts', label: 'Accounts', icon: 'filter' },
     { id: 'deliveries', label: 'Deliveries', icon: 'cart' },
     { id: 'lpos', label: 'LPO', icon: 'doc' },
     { id: 'letters', label: 'Letters', icon: 'doc' },
@@ -23,7 +24,7 @@
   ];
   // RBAC: each view maps to the permission module that unlocks it.
   // Dashboard is always available to a signed-in user. Settings is admin-only.
-  const VIEW_PERM = { dashboard: null, reports: 'Reports', products: 'Products', clients: 'Clients', orders: 'Orders', inquiries: 'Inquiries', quotes: 'Quotes', receipts: 'Receipts', deliveries: 'Deliveries', lpos: 'LPOs', letters: 'Letters', visitors: 'Visitors', employees: 'Employees', settings: '__admin__' };
+  const VIEW_PERM = { dashboard: null, reports: 'Reports', products: 'Products', clients: 'Clients', orders: 'Orders', inquiries: 'Inquiries', quotes: 'Quotes', receipts: 'Receipts', accounts: 'Accounts', deliveries: 'Deliveries', lpos: 'LPOs', letters: 'Letters', visitors: 'Visitors', employees: 'Employees', settings: '__admin__' };
   const canView = (auth, id) => !!auth && (VIEW_PERM[id] === '__admin__' ? auth.role === 'admin' : (!VIEW_PERM[id] || auth.role === 'admin' || (auth.permissions || []).includes(VIEW_PERM[id])));
 
   // ── Sidebar ──────────────────────────────────────────────────────────────
@@ -171,7 +172,7 @@
     if (!auth) return (<React.Fragment><LoginScreen /><ResetLinkGate /><ToastHost /></React.Fragment>);
     const Views = {
       dashboard: window.AdminDashboard, reports: window.AdminReports, products: window.AdminProducts,
-      clients: window.AdminClients, orders: window.AdminOrders, inquiries: window.AdminInquiries, quotes: window.AdminQuotes, receipts: window.AdminReceipts, deliveries: window.AdminDeliveries, lpos: window.AdminLPOs, letters: window.AdminLetters, visitors: window.AdminVisitors,
+      clients: window.AdminClients, orders: window.AdminOrders, inquiries: window.AdminInquiries, quotes: window.AdminQuotes, receipts: window.AdminReceipts, accounts: window.AdminAccounts, deliveries: window.AdminDeliveries, lpos: window.AdminLPOs, letters: window.AdminLetters, visitors: window.AdminVisitors,
       employees: window.AdminEmployees, settings: window.AdminSettings,
     };
     const View = Views[view] || window.AdminDashboard;
