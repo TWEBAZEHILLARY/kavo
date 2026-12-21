@@ -789,12 +789,7 @@
             </div>}
           </Note>
         )}
-        <div style={{ display: 'flex', gap: 6, borderBottom: `1px solid ${T.line}`, marginBottom: 18, overflowX: 'auto' }}>
-          {TABS.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} style={{ border: 'none', background: 'none', padding: '11px 14px', fontFamily: F, fontSize: 14, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
-              color: tab === t.id ? T.blue : T.sub, borderBottom: `2.5px solid ${tab === t.id ? T.blue : 'transparent'}`, marginBottom: -1 }}>{t.label}</button>
-          ))}
-        </div>
+        <window.GlideTabs variant="underline" tabs={TABS} value={tab} onChange={setTab} style={{ borderBottom: `1px solid ${T.line}`, marginBottom: 18 }} />
         {tab === 'overview' && <OverviewTab month={month} setMonth={setMonth} go={go} />}
         {tab === 'entries' && <EntriesTab month={month} setMonth={setMonth} openNew={openNew} openEdit={openEdit} />}
         {tab === 'tax' && <TaxTab month={month} setMonth={setMonth} onEfris={setEfris} />}

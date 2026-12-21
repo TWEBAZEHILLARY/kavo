@@ -74,11 +74,7 @@
     );
   }
 
-  const Toggle = ({ on, onClick, disabled }) => (
-    <button type="button" disabled={disabled} onClick={onClick} style={{ width: 52, height: 30, borderRadius: 999, border: 'none', cursor: disabled ? 'default' : 'pointer', background: on ? T.green : T.line, position: 'relative', flexShrink: 0, opacity: disabled ? 0.5 : 1 }}>
-      <span style={{ position: 'absolute', top: 3, left: on ? 25 : 3, width: 24, height: 24, borderRadius: 999, background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.25)', transition: 'left .15s' }} />
-    </button>
-  );
+  const Toggle = (props) => <window.Switch {...props} />;
   const Box = ({ title, sub, children }) => (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, padding: '13px 15px', border: `1px solid ${T.line}`, borderRadius: 12 }}>
       <div><div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>{title}</div>{sub && <div style={{ fontSize: 12, fontWeight: 600, color: T.sub, marginTop: 2 }}>{sub}</div>}</div>{children}

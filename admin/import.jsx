@@ -258,9 +258,16 @@
     const news = ok.filter((r) => r.mode === 'new').length;
     const upd = ok.length - news;
 
+    const [prog, setProg] = React.useState(null);
     const commit = () => {
-      if (!ok.length) return;
+      if (!ok.length || prog != null) return;
+      // Save first, then let the button fill to 100% before closing.
       if (DataStore.saveProducts) DataStore.saveProducts(ok.map((r) => r.prod)); else ok.forEach((r) => DataStore.saveProduct(r.prod));
+      const t0 = performance.now(), dur = Math.min(1400, 500 + ok.length * 25);
+      const step = (now) => { const k = Math.min(1, (now - t0) / dur); setProg(k); if (k < 1) requestAnimationFrame(step); else setTimeout(finish, 380); };
+      requestAnimationFrame(step);
+    };
+    const finish = () => {
       onClose();
       ToastStore.push(`${news} added${upd ? ` · ${upd} updated` : ''}${bad.length ? ` · ${bad.length} skipped` : ''} — live on the storefront.`, { title: 'Import complete', icon: 'check', tone: 'ok' });
     };
@@ -277,7 +284,7 @@
         footer={<React.Fragment>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           {rows && <Button variant="ghost" icon="doc" onClick={() => { setRows(null); setFileName(''); setError(''); }}>Choose another file</Button>}
-          <Button variant="primary" icon="check" onClick={commit} style={!ok.length ? { opacity: .45, pointerEvents: 'none' } : null}>
+          <Button variant="primary" icon="check" onClick={commit} progress={prog} style={{ minWidth: 190, ...(!ok.length ? { opacity: .45, pointerEvents: 'none' } : null) }}>
             {ok.length ? `Import ${ok.length} product${ok.length > 1 ? 's' : ''}` : 'Import products'}
           </Button>
         </React.Fragment>}>

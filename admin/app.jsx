@@ -103,7 +103,7 @@
           {unread > 0 && <span style={{ position: 'absolute', top: 6, right: 6, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, background: T.red, color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #fff' }}>{unread}</span>}
         </button>
         {open && (
-          <div style={{ position: 'absolute', top: 52, right: 0, width: 360, maxWidth: '90vw', background: '#fff', border: `1px solid ${T.line}`, borderRadius: 16, boxShadow: '0 20px 50px rgba(11,26,51,.22)', zIndex: 200, overflow: 'hidden', animation: 'aPop .16s ease' }}>
+          <div style={{ position: 'absolute', top: 52, right: 0, width: 360, maxWidth: '90vw', background: '#fff', border: `1px solid ${T.line}`, borderRadius: 16, boxShadow: '0 20px 50px rgba(11,26,51,.22)', zIndex: 200, overflow: 'hidden', transformOrigin: 'top right' }} className="adm-menu">
             <div style={{ display: 'flex', alignItems: 'center', padding: '14px 16px', borderBottom: `1px solid ${T.line}` }}>
               <div style={{ fontSize: 15, fontWeight: 800, color: T.ink }}>Notifications</div>
               {unread > 0 && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 800, color: T.red, background: T.redWash, padding: '2px 8px', borderRadius: 999 }}>{unread} new</span>}

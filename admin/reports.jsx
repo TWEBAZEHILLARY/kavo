@@ -1179,16 +1179,7 @@ ${ledgerFoot()}`;
     return (
       <div>
         <PageHead title="Reports" sub="Filter, review and export live order, client and stock data" />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
-          {TABS.map((t) => {
-            const on = t.id === tab;
-            return (
-              <button key={t.id} onClick={() => setTab(t.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: `1.5px solid ${on ? T.blue : T.line}`, background: on ? T.blue : '#fff', color: on ? '#fff' : T.ink, cursor: 'pointer', fontFamily: F, padding: '9px 14px', borderRadius: 999, fontSize: 13.5, fontWeight: 800, transition: 'background .15s, color .15s' }}>
-                <Icon name={t.icon} size={16} color={on ? '#fff' : T.sub} stroke={2.1} />{t.label}
-              </button>
-            );
-          })}
-        </div>
+        <window.GlideTabs tabs={TABS} value={tab} onChange={setTab} style={{ marginBottom: 20 }} />
         {tab === 'overview' && (window.AdminReportsOverview ? <window.AdminReportsOverview embedded /> : null)}
         {tab === 'ledgers' && <ClientLedgerReport d={d} />}
         {tab === 'clients' && <ClientsReport d={d} />}

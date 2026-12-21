@@ -59,7 +59,29 @@
 
   // ── Buttons ─────────────────────────────────────────────────────────────
   const btnBase = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: 'none', cursor: 'pointer', fontFamily: F, fontWeight: 800, borderRadius: 11, transition: 'background .15s, box-shadow .15s, opacity .15s', whiteSpace: 'nowrap' };
-  function Button({ children, onClick, variant = 'primary', size = 'md', icon, style, type }) {
+  // ── Motion kit ───────────────────────────────────────────────────────────
+  // Small, purposeful micro-interactions (all switch off for people who ask
+  // their device for reduced motion).
+  const calm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+
+  // Magnetic: a primary button leans a few pixels toward the cursor and its
+  // label leans a little further; pressing squashes it slightly.
+  function useMagnet(on) {
+    const ref = React.useRef(null), lab = React.useRef(null);
+    const move = (e) => {
+      if (!on || calm() || !ref.current) return;
+      const r = ref.current.getBoundingClientRect();
+      const dx = (e.clientX - (r.left + r.width / 2)) / r.width, dy = (e.clientY - (r.top + r.height / 2)) / r.height;
+      ref.current.style.transform = `translate(${dx * 6}px, ${dy * 4}px)`;
+      if (lab.current) lab.current.style.transform = `translate(${dx * 4}px, ${dy * 2.5}px)`;
+    };
+    const leave = () => { if (ref.current) ref.current.style.transform = ''; if (lab.current) lab.current.style.transform = ''; };
+    return { ref, lab, move, leave };
+  }
+
+  // Button. `progress` (0–1) turns the button into its own progress bar.
+  function Button({ children, onClick, variant = 'primary', size = 'md', icon, style, type, progress }) {
     const pad = size === 'sm' ? '8px 13px' : '11px 17px';
     const fs = size === 'sm' ? 13 : 14;
     const variants = {
@@ -69,13 +91,116 @@
       danger: { background: T.redWash, color: T.red, border: `1.5px solid #F6C9CB` },
       dark: { background: T.ink, color: '#fff' },
     };
+    const magnetic = (variant === 'primary' || variant === 'dark' || variant === 'accent') && size !== 'sm';
+    const m = useMagnet(magnetic);
+    const busy = progress != null;
+    const v = variants[variant];
+    const wRef = React.useRef(0);
+    React.useLayoutEffect(() => { if (!busy && m.ref.current) wRef.current = m.ref.current.offsetWidth; });
     return (
-      <button type={type || 'button'} onClick={onClick} style={{ ...btnBase, ...variants[variant], padding: pad, fontSize: fs, ...style }}>
-        {icon && <Icon name={icon} size={size === 'sm' ? 15 : 17} color={variants[variant].color} stroke={2.3} />}
-        {children}
+      <button ref={m.ref} type={type || 'button'} onClick={busy ? undefined : onClick} onMouseMove={m.move} onMouseLeave={m.leave}
+        className="adm-btn" aria-busy={busy || undefined}
+        style={{ ...btnBase, ...v, padding: pad, fontSize: fs, position: 'relative', overflow: 'hidden', transition: `transform .25s ${SPRING}, background .15s, box-shadow .15s, opacity .15s`,
+          ...(busy ? { width: wRef.current || undefined, background: variant === 'primary' ? '#DCE6FB' : T.surface, color: variant === 'primary' ? T.blueDk : T.ink, boxShadow: 'none', cursor: 'default' } : null), ...style }}>
+        <span ref={m.lab} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 8, transition: `transform .25s ${SPRING}` }}>
+          {busy ? <React.Fragment>{progress >= 1 ? <Icon name="check" size={17} color="currentColor" stroke={2.6} /> : <span className="adm-spin" />}{progress >= 1 ? 'Done' : `Saving ${Math.round(progress * 100)}%`}</React.Fragment>
+            : <React.Fragment>{icon && <Icon name={icon} size={size === 'sm' ? 15 : 17} color={v.color} stroke={2.3} />}{children}</React.Fragment>}
+        </span>
+        {busy && <span aria-hidden="true" style={{ position: 'absolute', inset: 0, background: variant === 'primary' ? T.blue : T.ink, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, clipPath: `inset(0 ${100 - Math.min(1, progress) * 100}% 0 0)`, transition: 'clip-path .25s ease' }}>{progress >= 1 ? <Icon name="check" size={17} color="currentColor" stroke={2.6} /> : <span className="adm-spin" />}{progress >= 1 ? 'Done' : `Saving ${Math.round(progress * 100)}%`}</span>}
       </button>
     );
   }
+
+  // Toggle squash: the knob stretches while pressed and springs back round.
+  function Switch({ on, onClick, disabled, color }) {
+    const [press, setPress] = React.useState(false);
+    const w = press && !calm() ? 31 : 24;
+    return (
+      <button type="button" role="switch" aria-checked={!!on} disabled={disabled} onClick={onClick}
+        onPointerDown={() => setPress(true)} onPointerUp={() => setPress(false)} onPointerLeave={() => setPress(false)}
+        style={{ width: 52, height: 30, borderRadius: 999, border: 'none', padding: 0, cursor: disabled ? 'default' : 'pointer', background: on ? (color || T.green) : T.line,
+          position: 'relative', flexShrink: 0, opacity: disabled ? 0.5 : 1, transition: 'background .2s' }}>
+        <span style={{ position: 'absolute', top: 3, left: 3, width: w, height: 24, borderRadius: 999, background: '#fff', boxShadow: '0 1px 3px rgba(11,26,51,.28)',
+          transform: `translateX(${on ? 46 - w : 0}px)`, transition: `transform .32s ${SPRING}, width .18s ${SPRING}` }} />
+      </button>
+    );
+  }
+
+  // Hold to confirm: destructive actions need a 1-second press, so a slip of
+  // the finger never deletes anything. Works with mouse, touch and keyboard.
+  function HoldButton({ children, onConfirm, ms = 1000, icon = 'minus' }) {
+    const [p, setP] = React.useState(0);
+    const raf = React.useRef(0), t0 = React.useRef(0), done = React.useRef(false);
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0.current) / ms); setP(k);
+      if (k >= 1) { done.current = true; if (navigator.vibrate) navigator.vibrate(18); setTimeout(onConfirm, 120); return; }
+      raf.current = requestAnimationFrame(tick);
+    };
+    const start = (e) => { if (done.current) return; if (e && e.preventDefault && e.type === 'pointerdown') e.preventDefault(); cancelAnimationFrame(raf.current); t0.current = performance.now() - p * ms; raf.current = requestAnimationFrame(tick); };
+    const stop = () => { if (done.current) return; cancelAnimationFrame(raf.current); setP(0); };
+    React.useEffect(() => () => cancelAnimationFrame(raf.current), []);
+    const key = (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); } };
+    const keyUp = (e) => { if (e.key === 'Enter' || e.key === ' ') stop(); };
+    return (
+      <button type="button" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onKeyDown={key} onKeyUp={keyUp}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ ...btnBase, position: 'relative', overflow: 'hidden', padding: '11px 18px', fontSize: 14, minWidth: 170, background: T.redWash, color: T.red, border: '1.5px solid #F6C9CB', userSelect: 'none', WebkitUserSelect: 'none', touchAction: 'none',
+          transform: p > 0 && p < 1 && !calm() ? 'scale(.97)' : 'none', transition: `transform .2s ${SPRING}` }}>
+        <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 8, color: T.red }}><Icon name={p >= 1 ? 'check' : icon} size={17} color="currentColor" stroke={2.4} />{p >= 1 ? 'Deleted' : p > 0 ? 'Keep holding…' : children}</span>
+        <span aria-hidden="true" style={{ position: 'absolute', inset: 0, background: T.red, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#fff', clipPath: `inset(0 ${100 - p * 100}% 0 0)`, transition: p === 0 ? 'clip-path .3s ease' : 'none' }}><Icon name={p >= 1 ? 'check' : icon} size={17} color="currentColor" stroke={2.4} />{p >= 1 ? 'Deleted' : p > 0 ? 'Keep holding…' : children}</span>
+      </button>
+    );
+  }
+
+  // Tab pill glide: one highlight slides between tabs; the leading edge moves
+  // first and the trailing edge catches up, so it stretches like a liquid pill.
+  function GlideTabs({ tabs, value, onChange, variant = 'pill', style }) {
+    const box = React.useRef(null), refs = React.useRef({});
+    const [r, setR] = React.useState(null); const prev = React.useRef(null);
+    const measure = () => { const el = refs.current[value], b = box.current; if (!el || !b) return; const a = el.getBoundingClientRect(), c = b.getBoundingClientRect();
+      setR((old) => { prev.current = old; return { l: a.left - c.left + b.scrollLeft, w: a.width, t: a.top - c.top, h: a.height }; }); };
+    React.useLayoutEffect(measure, [value, tabs.length]);
+    React.useEffect(() => { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure); });
+    const right = prev.current && r && r.l > prev.current.l;
+    const fast = '.22s cubic-bezier(.3,.7,.4,1)', slow = '.42s cubic-bezier(.3,.7,.4,1)';
+    const trans = calm() ? 'none' : `left ${right ? slow : fast}, width ${right ? fast : slow}`;
+    const under = variant === 'underline';
+    return (
+      <div ref={box} style={{ position: 'relative', display: 'flex', gap: under ? 0 : 8, flexWrap: under ? 'nowrap' : 'wrap', overflowX: under ? 'auto' : 'visible', ...style }}>
+        {r && (under
+          ? <span style={{ position: 'absolute', left: r.l, width: r.w, bottom: 0, height: 3, borderRadius: 3, background: T.blue, transition: trans }} />
+          : <span style={{ position: 'absolute', left: r.l, top: r.t, width: r.w, height: r.h, borderRadius: 999, background: T.blue, boxShadow: '0 6px 16px rgba(20,87,230,.28)', transition: `${trans}, top .3s` }} />)}
+        {tabs.map((t) => {
+          const on = t.id === value;
+          return (
+            <button key={t.id} ref={(el) => (refs.current[t.id] = el)} onClick={() => onChange(t.id)}
+              style={under
+                ? { position: 'relative', flex: t.flex ? 1 : 'none', border: 'none', background: 'none', cursor: 'pointer', fontFamily: F, fontSize: 14, fontWeight: 800, color: on ? T.blue : T.sub, padding: '12px 14px', whiteSpace: 'nowrap', transition: 'color .2s' }
+                : { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 8, border: `1.5px solid ${on ? 'transparent' : T.line}`, background: on ? 'transparent' : '#fff', color: on ? '#fff' : T.ink, cursor: 'pointer', fontFamily: F, padding: '9px 14px', borderRadius: 999, fontSize: 13.5, fontWeight: 800, transition: 'color .2s, border-color .2s', zIndex: 1 }}>
+              {t.icon && <Icon name={t.icon} size={16} color={on && !under ? '#fff' : (on ? T.blue : T.sub)} stroke={2.1} />}{t.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Skeleton: a shimmering placeholder that hands off to real content.
+  function Skeleton({ rows = 4, head = true }) {
+    const bar = (w, h = 12) => <div className="adm-skel" style={{ width: w, height: h, borderRadius: 7 }} />;
+    return (
+      <div style={{ display: 'grid', gap: 16 }} aria-busy="true" aria-label="Loading">
+        {head && <div style={{ display: 'flex', gap: 12 }}>{[0, 1, 2].map((i) => <div key={i} className="adm-skel" style={{ flex: 1, height: 78, borderRadius: 14 }} />)}</div>}
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="adm-skel" style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0 }} />
+            <div style={{ flex: 1, display: 'grid', gap: 7 }}>{bar(`${62 - (i % 3) * 12}%`)}{bar(`${34 + (i % 2) * 10}%`, 10)}</div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   function IconBtn({ icon, onClick, title, tone = 'ink', size = 16 }) {
     const col = { ink: T.sub, danger: T.red, blue: T.blue }[tone];
     return (
@@ -86,16 +211,34 @@
   }
 
   // ── Search input ─────────────────────────────────────────────────────────
+  // Search expand: the field widens when you use it; Ctrl/⌘ + K jumps to it.
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
   function Search({ value, onChange, placeholder, width = 280 }) {
+    const [focus, setFocus] = React.useState(false);
+    const ref = React.useRef(null);
+    const wide = focus || !!value;
+    const w = typeof width === 'number' ? (wide ? Math.round(width * 1.28) : width) : width;
     return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, width, height: 42, border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '0 12px', background: '#fff' }}>
-        <Icon name="search" size={17} color={T.sub} />
-        <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+      <div onClick={() => ref.current && ref.current.focus()} style={{ display: 'flex', alignItems: 'center', gap: 8, width: w, maxWidth: '100%', height: 42, border: `1.5px solid ${focus ? T.blue : T.line}`, borderRadius: 11, padding: '0 12px', background: '#fff', cursor: 'text',
+        boxShadow: focus ? '0 0 0 4px rgba(20,87,230,.12)' : 'none', transition: calm() ? 'none' : `width .35s ${SPRING}, border-color .15s, box-shadow .2s` }}>
+        <span style={{ display: 'flex', transform: focus && !calm() ? 'scale(1.12)' : 'none', transition: `transform .3s ${SPRING}` }}><Icon name="search" size={17} color={focus ? T.blue : T.sub} /></span>
+        <input ref={ref} className="adm-search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { onChange(''); e.currentTarget.blur(); } }}
           style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', fontFamily: F, fontSize: 14, color: T.ink, background: 'transparent' }} />
-        {value && <button onClick={() => onChange('')} style={{ border: 'none', background: 'none', cursor: 'pointer', color: T.sub, padding: 0, display: 'flex' }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>}
+        {value ? <button onClick={() => onChange('')} style={{ border: 'none', background: 'none', cursor: 'pointer', color: T.sub, padding: 0, display: 'flex' }}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+          : !focus && <span className="adm-kbd" style={{ fontSize: 11, fontWeight: 800, color: T.sub, border: `1px solid ${T.line}`, borderRadius: 6, padding: '2px 6px', whiteSpace: 'nowrap' }}>{isMac ? '⌘K' : 'Ctrl K'}</span>}
       </div>
     );
+  }
+  if (!window.__admSearchKey) {
+    window.__admSearchKey = true;
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        const el = Array.from(document.querySelectorAll('input.adm-search')).find((x) => x.offsetParent !== null);
+        if (el) { e.preventDefault(); el.focus(); el.select(); }
+      }
+    });
   }
 
   // ── Select / segmented filter ────────────────────────────────────────────
@@ -245,9 +388,13 @@
       <Modal popup title={cfg.title} sub={cfg.sub} width={420} onClose={ConfirmStore.close}
         footer={<React.Fragment>
           <Button variant="ghost" onClick={ConfirmStore.close}>Cancel</Button>
-          <Button variant={cfg.danger ? 'danger' : 'primary'} icon={cfg.danger ? 'minus' : 'check'} onClick={() => { cfg.onConfirm(); ConfirmStore.close(); }}>{cfg.confirmLabel || 'Confirm'}</Button>
+          {cfg.danger
+            ? <HoldButton onConfirm={() => { cfg.onConfirm(); ConfirmStore.close(); }}>Hold to {String(cfg.confirmLabel || 'delete').toLowerCase()}</HoldButton>
+            : <Button variant="primary" icon="check" onClick={() => { cfg.onConfirm(); ConfirmStore.close(); }}>{cfg.confirmLabel || 'Confirm'}</Button>}
         </React.Fragment>}>
         <div style={{ fontSize: 14, color: T.sub, fontWeight: 600, lineHeight: 1.55 }}>{cfg.body}</div>
+        {cfg.danger && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 12.5, fontWeight: 700, color: T.red, background: T.redWash, borderRadius: 10, padding: '9px 12px' }}>
+          <Icon name="shield" size={15} color={T.red} stroke={2.2} />Press and hold the button for 1 second to confirm.</div>}
       </Modal>
     );
   }
@@ -275,7 +422,11 @@
 
   if (!document.getElementById('admin-anim')) {
     const s = document.createElement('style'); s.id = 'admin-anim';
-    s.textContent = '@keyframes aFade{from{opacity:0}to{opacity:1}}@keyframes aPop{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}@keyframes aToast{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}@keyframes aBar{from{width:0}}';
+    s.textContent = '@keyframes aFade{from{opacity:0}to{opacity:1}}@keyframes aPop{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}@keyframes aToast{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}@keyframes aBar{from{width:0}}@keyframes aMenu{from{opacity:0;transform:scale(.9) translateY(-6px)}to{opacity:1;transform:none}}@keyframes aShim{from{background-position:100% 50%}to{background-position:0 50%}}@keyframes aSpin{to{transform:rotate(360deg)}}'
+      + '.adm-skel{background:linear-gradient(90deg,#EDF1F7 25%,#F9FBFE 37%,#EDF1F7 63%);background-size:400% 100%;animation:aShim 1.4s ease infinite}'
+      + '.adm-spin{width:14px;height:14px;border-radius:50%;border:2.4px solid currentColor;border-right-color:transparent;animation:aSpin .7s linear infinite;display:inline-block}'
+      + '.adm-btn:active{transform:scale(.97)!important}.adm-menu{animation:aMenu .2s cubic-bezier(.34,1.56,.64,1)}'
+      + '@media (prefers-reduced-motion: reduce){.adm-skel,.adm-spin,.adm-menu{animation:none}.adm-btn:active{transform:none!important}}';
     document.head.appendChild(s);
   }
 
@@ -335,7 +486,7 @@
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 160)} onKeyDown={onKey} />
         {show && ReactDOM.createPortal(
           <div style={{ position: 'fixed', left, width: w, ...(below ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }), maxHeight: 300, overflowY: 'auto', zIndex: 10000,
-            background: '#fff', border: `1px solid ${T.line}`, borderRadius: 12, boxShadow: '0 16px 40px rgba(11,26,51,.18)', fontFamily: F, padding: 4 }}>
+            background: '#fff', border: `1px solid ${T.line}`, borderRadius: 12, boxShadow: '0 16px 40px rgba(11,26,51,.18)', fontFamily: F, padding: 4, transformOrigin: below ? 'top left' : 'bottom left' }} className="adm-menu">
             <div style={{ fontSize: 11, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, padding: '6px 10px 4px' }}>Products — click to fill</div>
             {results.map((p, i) => (
               <div key={p.id || p.sku || i} onMouseDown={(e) => { e.preventDefault(); pick(p); }} onMouseEnter={() => setHi(i)}
@@ -355,5 +506,5 @@
     );
   }
 
-  Object.assign(window, { ProductInput, Pill, TagChip, PageHead, Card, Button, IconBtn, Search, Select, Table, Td, Row, Empty, Thumb, Field, Input, Textarea, Modal, ConfirmStore, ConfirmHost, ToastHost, A_field: fieldCss, A_lbl: lblCss });
+  Object.assign(window, { Switch, HoldButton, GlideTabs, Skeleton, ProductInput, Pill, TagChip, PageHead, Card, Button, IconBtn, Search, Select, Table, Td, Row, Empty, Thumb, Field, Input, Textarea, Modal, ConfirmStore, ConfirmHost, ToastHost, A_field: fieldCss, A_lbl: lblCss });
 })();

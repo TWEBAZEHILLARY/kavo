@@ -58,7 +58,7 @@
           : <Button variant="ghost" onClick={onClose}>Close</Button>}>
         {!isNew && (
           <div style={{ display: 'flex', borderBottom: `1px solid ${T.line}`, margin: '-22px -22px 20px' }}>
-            <Tab id="details">Details</Tab><Tab id="orders">Order history · {orders.length}</Tab>{hist && <Tab id="history">Account history</Tab>}
+            <window.GlideTabs variant="underline" style={{ flex: 1 }} value={tab} onChange={setTab} tabs={[{ id: 'details', label: 'Details', flex: true }, { id: 'orders', label: `Order history · ${orders.length}`, flex: true }, ...(hist ? [{ id: 'history', label: 'Account history', flex: true }] : [])]} />
           </div>
         )}
         {tab === 'details' ? (

@@ -178,11 +178,7 @@
       onConfirm: () => { DeliveryFee.reset(); const d = DeliveryFee.get(); setShow(d.show); setScope(d.scope); setAmount(String(d.amount)); ToastStore.push('Default delivery fee restored.', { title: 'Delivery fee reset', icon: 'rotate', tone: 'info' }); },
     });
 
-    const Toggle = ({ on, onClick }) => (
-      <button onClick={onClick} role="switch" aria-checked={on} style={{ width: 52, height: 30, borderRadius: 999, border: 'none', cursor: 'pointer', padding: 3, background: on ? T.green : T.line, transition: 'background .18s', flexShrink: 0 }}>
-        <span style={{ display: 'block', width: 24, height: 24, borderRadius: 999, background: '#fff', boxShadow: '0 1px 3px rgba(11,26,51,.28)', transform: on ? 'translateX(22px)' : 'translateX(0)', transition: 'transform .18s' }} />
-      </button>
-    );
+    const Toggle = (props) => <window.Switch {...props} />;
     const Choice = ({ id, title, desc }) => (
       <button onClick={() => setScope(id)} style={{ textAlign: 'left', cursor: 'pointer', fontFamily: F, padding: '12px 14px', borderRadius: 12, background: scope === id ? T.blueWash : '#fff', border: `1.5px solid ${scope === id ? T.blue : T.line}` }}>
         <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>{title}</div>
@@ -202,7 +198,7 @@
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 18, padding: '13px 15px', border: `1px solid ${T.line}`, borderRadius: 12, background: T.surface }}>
-          <Toggle on={show} onClick={() => setShow((v) => !v)} />
+          <window.Switch on={show} onClick={() => setShow((v) => !v)} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>{show ? 'Delivery fee is shown at checkout' : 'Delivery fee is hidden'}</div>
             <div style={{ fontSize: 12.5, fontWeight: 600, color: T.sub, marginTop: 2 }}>{show ? 'Shoppers see a delivery line on the order summary and receipt.' : 'No delivery line appears and nothing is added to the total.'}</div>

@@ -112,7 +112,7 @@
     const { data, err } = useOnline();
     const [kind, setKind] = React.useState('All');
     if (err === 401) return <Card><Empty icon="lock" title="Not connected" sub="Sign in again, or enter the admin password in Settings › Cloud sync, to see live data." /></Card>;
-    if (!data) return <Card><Empty icon="clock" title="Loading live data…" /></Card>;
+    if (!data) return <Card><window.Skeleton rows={5} /></Card>;
     const now = data.now, on = data.online || [];
     const by = (k) => on.filter((x) => x.kind === k);
     const list = kind === 'All' ? on : on.filter((x) => x.kind === kind.toLowerCase());
@@ -161,7 +161,7 @@
     React.useEffect(() => { setD(null); load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
     if (err === 401) return <Card><Empty icon="lock" title="Not connected" sub="Sign in again, or enter the admin password in Settings › Cloud sync." /></Card>;
     if (err) return <Card><Empty icon="minus" title="Could not load visitor data" sub="The server may still be updating. Try again in a minute." /></Card>;
-    if (!d) return <Card><Empty icon="clock" title="Loading visitor data…" /></Card>;
+    if (!d) return <Card><window.Skeleton rows={6} /></Card>;
     const term = q.trim().toLowerCase();
     const rows = d.recent.filter((r) => (kind === 'All' || r.kind === kind.toLowerCase())
       && (!term || [r.name, r.email, r.city, r.country, r.path, r.ref, r.browser, r.os, r.device].join(' ').toLowerCase().includes(term)));
@@ -230,13 +230,7 @@
     return (
       <div>
         <PageHead title="Visitors" sub="Live activity on kavogrid.org and the admin console" />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
-          {TABS.map((t) => {
-            const on = t.id === tab;
-            return <button key={t.id} onClick={() => setTab(t.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: `1.5px solid ${on ? T.blue : T.line}`, background: on ? T.blue : '#fff', color: on ? '#fff' : T.ink, cursor: 'pointer', fontFamily: F, padding: '9px 14px', borderRadius: 999, fontSize: 13.5, fontWeight: 800 }}>
-              <Icon name={t.icon} size={16} color={on ? '#fff' : T.sub} stroke={2.1} />{t.label}</button>;
-          })}
-        </div>
+        <window.GlideTabs tabs={TABS} value={tab} onChange={setTab} style={{ marginBottom: 18 }} />
         {tab === 'online' ? <OnlineNow /> : <VisitorReport />}
       </div>
     );
