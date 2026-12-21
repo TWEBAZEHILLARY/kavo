@@ -33,9 +33,7 @@
           {p.badge && <div style={{ position: 'absolute', top: 10, left: 10 }}>
             <Pill bg={p.badge === 'Best Seller' ? T.ink : p.badge === 'Deal' ? T.amber : T.blue}
               color={p.badge === 'Deal' ? T.amberInk : '#fff'}>{p.badge}</Pill></div>}
-          <button onClick={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 8, right: 8, width: 34, height: 34, borderRadius: 999, border: `1px solid ${T.line}`,
-            background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: T.sub }}>
-            <Icon name="heart" size={17} /></button>
+          <window.KG_LiquidHeart id={p.id} />
           {off > 0 && <div style={{ position: 'absolute', bottom: 10, right: 10, background: T.red, color: '#fff', fontSize: 12,
             fontWeight: 800, padding: '3px 8px', borderRadius: 7 }}>−{off}%</div>}
           {flame && <div style={{ position: 'absolute', bottom: 10, left: 10, width: 30, height: 30, borderRadius: 999, background: T.red,
@@ -56,7 +54,7 @@
             {p.priceOnRequest ? <button onClick={(e) => { e.stopPropagation(); ModalStore.open('inquiry', { service: `${p.name}${p.sku ? ' (SKU ' + p.sku + ')' : ''}` }); }} title="Get price"
               style={{ height: 40, padding: '0 14px', borderRadius: 11, border: 'none', background: T.amber, color: T.amberInk, fontWeight: 800, fontSize: 13, cursor: 'pointer', fontFamily: F, whiteSpace: 'nowrap' }}>Get price</button> :
             <button onClick={(e) => { e.stopPropagation(); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); }}
-              title={inCart ? 'In cart' : 'Add to cart'}
+              title={inCart ? 'In cart' : 'Add to cart'} className="kg-press"
               style={{ width: 40, height: 40, borderRadius: 11, border: 'none', background: inCart ? '#E5F4EC' : T.blue, color: inCart ? T.green : '#fff',
               display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: inCart ? 'none' : '0 4px 12px rgba(20,87,230,.32)' }}>
               <Icon name={inCart ? 'check' : 'cart'} size={19} stroke={inCart ? 2.4 : 2} /></button>}
@@ -129,6 +127,9 @@
       return () => clearInterval(i);
     }, [hover, maxStart, visible, items.length]);
 
+    if (!items.length && !window.KG_synced() && !render) {
+      return <div ref={wrapRef} style={{ display: 'flex', gap }}>{Array.from({ length: visible }).map((_, i) => <window.KG_SkelCard key={i} />)}</div>;
+    }
     if (!items.length) {
       return (
         <div style={{ border: `1px dashed ${T.line}`, borderRadius: 14, padding: '40px 24px', textAlign: 'center',
@@ -200,6 +201,20 @@
     const [open, setOpen] = React.useState(false);
     const [active, setActive] = React.useState(0);
     const boxRef = React.useRef(null);
+    const inRef = React.useRef(null);
+    const [focus, setFocus] = React.useState(false);
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+    React.useEffect(() => {
+      // Ctrl/⌘ + K or "/" jumps to the product search from anywhere on the page.
+      const onKey = (e) => {
+        const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '') || (document.activeElement && document.activeElement.isContentEditable);
+        if (((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) || (e.key === '/' && !typing)) {
+          if (!inRef.current || inRef.current.offsetParent === null) return;
+          e.preventDefault(); inRef.current.focus(); inRef.current.select();
+        }
+      };
+      window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+    }, []);
     React.useEffect(() => { const t = setTimeout(() => setDebounced(q), 300); return () => clearTimeout(t); }, [q]);
     React.useEffect(() => {
       const onDoc = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
@@ -217,18 +232,20 @@
     };
     return (
       <div ref={boxRef} className="ka-search" style={{ flex: 1, position: 'relative' }}>
-        <div className="ka-search-bar" style={{ display: 'flex', alignItems: 'center', height: 50, border: `2px solid ${T.blue}`, borderRadius: 12, overflow: 'hidden', background: '#fff' }}>
+        <div className="ka-search-bar" style={{ display: 'flex', alignItems: 'center', height: 50, border: `2px solid ${T.blue}`, borderRadius: 12, overflow: 'hidden', background: '#fff',
+          boxShadow: focus ? '0 0 0 5px rgba(20,87,230,.14), 0 10px 28px rgba(20,87,230,.16)' : 'none', transform: focus && !window.KG_calm() ? 'translateY(-1px)' : 'none', transition: 'box-shadow .25s ease, transform .3s cubic-bezier(.34,1.56,.64,1)' }}>
           <div className="ka-search-cat" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px', borderRight: `1px solid ${T.line}`, fontSize: 14, fontWeight: 700, color: T.ink, height: '100%' }}>
             All <Icon name="chevronDown" size={15} color={T.sub} /></div>
-          <input className="ka-search-input" aria-label="Search products" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }} onFocus={() => q && setOpen(true)} onKeyDown={onKey}
+          <input ref={inRef} className="ka-search-input" aria-label="Search products" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }} onFocus={() => { setFocus(true); if (q) setOpen(true); }} onBlur={() => setFocus(false)} onKeyDown={onKey}
             placeholder={`Search ${PRODUCTS.length} products, brands and part numbers…`} style={{ flex: 1, border: 'none', outline: 'none', fontSize: 14.5, padding: '0 16px', fontFamily: F, color: T.ink, background: 'transparent' }} />
           <div className="ka-search-extra" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', color: T.sub }}>
+            {!focus && !q && window.KG_fine() && <span style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, border: `1px solid ${T.line}`, borderRadius: 6, padding: '2px 7px', whiteSpace: 'nowrap' }}>{isMac ? '⌘K' : 'Ctrl K'}</span>}
             <Icon name="mic" size={19} /><Icon name="camera" size={19} /></div>
           <button className="ka-search-btn" aria-label="Search" onClick={() => results[0] && choose(results[0])} style={{ height: '100%', border: 'none', background: T.blue, color: '#fff', padding: '0 22px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
             <Icon name="search" size={20} color="#fff" /></button>
         </div>
         {open && term && (
-          <div style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, right: 0, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 14, boxShadow: '0 18px 50px rgba(11,26,51,.2)', zIndex: 50, overflow: 'hidden' }}>
+          <div className="kg-menu" style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, right: 0, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 14, boxShadow: '0 18px 50px rgba(11,26,51,.2)', zIndex: 50, overflow: 'hidden', transformOrigin: 'top center' }}>
             {results.length === 0 ? (
               <div style={{ padding: '22px 18px', display: 'flex', alignItems: 'center', gap: 12, color: T.sub }}>
                 <Icon name="search" size={20} color={T.sub} /><div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>No products match “{debounced.trim()}”.</div></div>
@@ -533,8 +550,8 @@
             <div className="ka-hero-h1" style={{ fontSize: 54, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1.4, maxWidth: 620, position: 'relative', zIndex: 2, ...heroBlur }}>Every component your project runs on.</div>
             <div className="ka-hero-sub" style={{ fontSize: 19, color: 'rgba(255,255,255,.85)', margin: '16px 0 30px', maxWidth: 560, lineHeight: 1.5, position: 'relative', zIndex: 2, ...heroBlur, transitionDelay: heroVideo ? '.15s' : '0s' }}>Breakers, contactors, control gear, lighting and solar. Pay at our store, on delivery or in advance.</div>
             <div className="ka-hero-ctas" style={{ display: 'flex', gap: 12, position: 'relative', zIndex: 4 }}>
-              <button style={{ background: T.amber, color: T.amberInk, border: 'none', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 800, cursor: 'pointer', fontFamily: F }} onClick={() => openCat()}>Shop catalog</button>
-              <button style={{ background: 'rgba(255,255,255,.14)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 700, cursor: 'pointer', fontFamily: F }} onClick={viewBrands}>View brands</button>
+              <button data-magnet="" style={{ background: T.amber, color: T.amberInk, border: 'none', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 800, cursor: 'pointer', fontFamily: F }} onClick={() => openCat()}>Shop catalog</button>
+              <button data-magnet="" style={{ background: 'rgba(255,255,255,.14)', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 700, cursor: 'pointer', fontFamily: F }} onClick={viewBrands}>View brands</button>
             </div>
           </div>
         </div>
