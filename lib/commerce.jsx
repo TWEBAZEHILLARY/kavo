@@ -348,6 +348,7 @@
   function CatalogueModal() {
     const initCat = ModalStore.getData()?.category || 'All';
     const [cat, setCat] = React.useState(initCat);
+    const chipRef = React.useRef(null);
     const [q, setQ] = React.useState('');
     const cats = ['All', ...CATEGORIES.map((c) => c.name)];
     const list = PRODUCTS.filter((p) => {
@@ -367,17 +368,20 @@
           </div>
         </ModalHead>
 
-        <div style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', gap: 8, padding: '14px 22px', borderBottom: `1px solid ${T.line}` }}>
+        <div ref={chipRef} style={{ position: 'relative', flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', gap: 8, padding: '14px 22px', borderBottom: `1px solid ${T.line}` }}>
+          <window.KG_GlideBg box={chipRef} dep={cat} />
           {cats.map((c) => {
             const on = c === cat;
-            return <button key={c} onClick={() => setCat(c)}
-              style={{ border: `1.5px solid ${on ? T.blue : T.line}`, background: on ? T.blue : '#fff', color: on ? '#fff' : T.ink, cursor: 'pointer', fontFamily: F,
-                padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700 }}>{c}</button>;
+            return <button key={c} data-on={on ? '1' : '0'} onClick={() => setCat(c)}
+              style={{ position: 'relative', border: `1.5px solid ${on ? 'transparent' : T.line}`, background: on ? 'transparent' : '#fff', color: on ? '#fff' : T.ink, cursor: 'pointer', fontFamily: F,
+                padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700, transition: 'color .2s, border-color .2s' }}>{c}</button>;
           })}
         </div>
 
         <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: 20, background: T.surface }}>
-          {PRODUCTS.length === 0 ? (
+          {PRODUCTS.length === 0 && !window.KG_synced() ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 14 }}>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <window.KG_SkelCard key={i} />)}</div>
+          ) : PRODUCTS.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '60px 20px', color: T.sub }}>
               <Icon name="box" size={36} color={T.sub} style={{ margin: '0 auto 12px' }} />
               <div style={{ fontSize: 16, fontWeight: 700, color: T.ink }}>No products available.</div>
@@ -490,8 +494,7 @@
                 <AnimatedPrice ugx={cart.grandTotal()} style={{ fontSize: 24, fontWeight: 800, color: T.ink }} />
               </div>
               <div style={{ display: 'flex', gap: 12 }}>
-                <button onClick={() => { cart.clear(); ToastStore.push('All items removed from your cart.', { title: 'Cart cleared', icon: 'check', tone: 'warn' }); }}
-                  style={{ flex: '0 0 auto', border: `1.5px solid ${T.line}`, background: '#fff', color: T.ink, padding: '13px 18px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F }}>Clear cart</button>
+                <window.KG_HoldBtn doneLabel="Cleared" style={{ flex: '0 0 auto' }} onConfirm={() => { cart.clear(); ToastStore.push('All items removed from your cart.', { title: 'Cart cleared', icon: 'check', tone: 'warn' }); }}>Hold to clear cart</window.KG_HoldBtn>
                 <button onClick={() => {
                     if (!AuthStore.isLoggedIn()) { ToastStore.push('Please log in to proceed with checkout.', { title: 'Sign in required', icon: 'user', tone: 'warn' }); ModalStore.open('login'); return; }
                     ModalStore.open('checkout');
@@ -940,6 +943,7 @@
     const user = auth.get();
     const inbox = useInquiryInbox();
     const [tab, setTab] = React.useState('login');
+    const tabRef = React.useRef(null);
     const [show, setShow] = React.useState({});
     const [touched, setTouched] = React.useState(false);
     const [login, setLogin] = React.useState({ id: '', pw: '', remember: true });
@@ -1136,7 +1140,7 @@
 
     const TabBtn = ({ id, children }) => {
       const on = tab === id;
-      return <button onClick={() => { setTab(id); setTouched(false); }} style={{ flex: 1, border: 'none', background: 'none', cursor: 'pointer', fontFamily: F, fontSize: 15, fontWeight: 800, color: on ? T.blue : T.sub, padding: '14px 0', borderBottom: `3px solid ${on ? T.blue : 'transparent'}`, transition: 'color .15s' }}>{children}</button>;
+      return <button data-on={on ? '1' : '0'} onClick={() => { setTab(id); setTouched(false); }} style={{ flex: 1, border: 'none', background: 'none', cursor: 'pointer', fontFamily: F, fontSize: 15, fontWeight: 800, color: on ? T.blue : T.sub, padding: '14px 0', transition: 'color .2s' }}>{children}</button>;
     };
 
     return (
@@ -1163,7 +1167,8 @@
           </div>
         ) : (
           <React.Fragment>
-            <div style={{ display: 'flex', borderBottom: `1px solid ${T.line}` }}>
+            <div ref={tabRef} style={{ position: 'relative', display: 'flex', borderBottom: `1px solid ${T.line}` }}>
+              <window.KG_GlideBg box={tabRef} dep={tab} variant="underline" />
               <TabBtn id="login">Log In</TabBtn>
               <TabBtn id="signup">Sign Up</TabBtn>
             </div>
@@ -1232,7 +1237,7 @@
       ModalStore.open('cart');
     };
     return (
-      <button onClick={onClick}
+      <button onClick={onClick} data-magnet=""
         style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: `1.5px solid ${T.ink}`, cursor: 'pointer', fontFamily: F,
           padding: '13px 18px', borderRadius: 12, fontSize: 15, fontWeight: 800, background: T.ink, color: '#fff' }}>
         <Icon name="bolt" size={18} color="#fff" /> Buy Now
@@ -1245,7 +1250,7 @@
     const inCart = cart.has(p.id);
     const onClick = (e) => { e.stopPropagation(); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); };
     return (
-      <button onClick={onClick}
+      <button onClick={onClick} data-magnet=""
         style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: 'none', cursor: 'pointer', fontFamily: F,
           padding: '13px 18px', borderRadius: 12, fontSize: 15, fontWeight: 800, background: inCart ? '#E5F4EC' : T.blue, color: inCart ? T.green : '#fff', boxShadow: inCart ? 'none' : '0 6px 16px rgba(20,87,230,.3)' }}>
         <Icon name={inCart ? 'check' : 'cart'} size={18} color={inCart ? T.green : '#fff'} stroke={inCart ? 2.4 : 2} />
@@ -1883,9 +1888,10 @@
         { title: sel.key === 'Advance Payment' ? 'Order placed' : 'Order confirmed', icon: 'check', tone: 'ok' });
     };
 
+    const [placing, runPlace] = window.KG_useProgress(850);
     const placeOrder = () => {
       if (rows.length === 0) { ToastStore.push('Your cart is empty.', { title: 'Nothing to check out', icon: 'cart', tone: 'warn' }); return; }
-      finalize();
+      runPlace(finalize);
     };
 
     const lblRow = (label, node, opts = {}) => (
@@ -1988,7 +1994,8 @@
           </div>
           <div style={{ flex: '0 0 auto', borderTop: `1px solid ${T.line}`, padding: '16px 22px', display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
             <button onClick={() => ModalStore.open('cart')} style={{ border: `1.5px solid ${T.line}`, background: '#fff', color: T.ink, padding: '12px 20px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F }}>Back to cart</button>
-            <button onClick={placeOrder} disabled={rows.length === 0} style={{ border: 'none', background: rows.length === 0 ? T.line : T.blue, color: '#fff', padding: '12px 22px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: rows.length === 0 ? 'default' : 'pointer', fontFamily: F, display: 'inline-flex', alignItems: 'center', gap: 8, boxShadow: rows.length === 0 ? 'none' : '0 6px 16px rgba(20,87,230,.3)' }}>
+            <button onClick={placeOrder} disabled={rows.length === 0 || placing != null} data-magnet="" style={{ position: 'relative', overflow: 'hidden', border: 'none', background: rows.length === 0 ? T.line : T.blue, color: '#fff', padding: '12px 22px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: rows.length === 0 ? 'default' : 'pointer', fontFamily: F, display: 'inline-flex', alignItems: 'center', gap: 8, boxShadow: rows.length === 0 ? 'none' : '0 6px 16px rgba(20,87,230,.3)' }}>
+              <window.KG_ProgressFill p={placing} />
               {sel.key === 'On Delivery' ? `Place order · ${ugxFmt(grandTotal)} on delivery` : sel.key === 'Pay in Store' ? `Place order · ${ugxFmt(grandTotal)} at our store` : `Place order · pay ${ugxFmt(dueNow)}`}</button>
           </div>
         </Overlay>

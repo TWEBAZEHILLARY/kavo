@@ -179,14 +179,19 @@ function Stars({ value = 4.5, size = 14, color = '#F5A524', empty = '#D9DDE3', g
 // Falls back to the icon automatically if the image fails to load.
 function ProductShot({ icon, bg = '#F1F4F9', tint = '#9AA7BD', pad = 22, radius = 0, style, img }) {
   const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => { setFailed(false); }, [img]);
+  const [loaded, setLoaded] = React.useState(false);
+  React.useEffect(() => { setFailed(false); setLoaded(false); }, [img]);
   const showImg = img && !failed;
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', background: bg, borderRadius: radius,
       display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', ...style }}>
       {showImg ? (
-        <img src={img} alt="" loading="lazy" onError={() => setFailed(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+        <React.Fragment>
+          {!loaded && <div className="kg-skel" aria-hidden="true" style={{ position: 'absolute', inset: 0 }} />}
+          <img src={img} alt="" loading="lazy" onError={() => setFailed(true)} onLoad={() => setLoaded(true)}
+            ref={(el) => { if (el && el.complete && el.naturalWidth && !loaded) setLoaded(true); }}
+            style={{ position: 'relative', width: '100%', height: '100%', objectFit: 'contain', display: 'block', opacity: loaded ? 1 : 0, transform: loaded ? 'none' : 'scale(.97)', transition: 'opacity .35s ease, transform .45s ease' }} />
+        </React.Fragment>
       ) : (
         <React.Fragment>
           <div style={{ position: 'absolute', inset: 0, backgroundImage:
