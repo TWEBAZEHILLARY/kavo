@@ -167,6 +167,7 @@
     const KEY = 'pps_auth';
     let user = null;
     try { const raw = localStorage.getItem(KEY); if (raw) user = JSON.parse(raw); } catch (e) { user = null; }
+    if (user && !user.email && /^(Google|Instagram|Twitter|Social)$/.test(user.firstName || '')) { user = null; try { localStorage.removeItem(KEY); localStorage.removeItem('pps_session'); } catch (e) {} }
     const subs = new Set();
     const syncSession = () => {
       try {
@@ -1024,7 +1025,11 @@
     // We funnel the returned profile through the existing AuthStore so the header,
     // checkout, and My Orders keep working unchanged — and mirror it to pps_user /
     // pps_clients so the admin can see anyone who signs up via social.
-    const finishSocial = (u, label) => {
+    const finishSocial = (u0, label) => {
+      // v52 fix: Firebase's User object exposes name / email / photo as getters,
+      // which are lost when the object is spread. Copy them into a plain object.
+      const u = { uid: u0.uid || '', displayName: u0.displayName || '', email: u0.email || '', photoURL: u0.photoURL || '',
+        __local: !!u0.__local, __isNew: !!u0.__isNew };
       const name = (u.displayName || '').trim();
       const parts = name ? name.split(/\s+/) : [];
       const email = u.email || '';
@@ -1036,7 +1041,12 @@
           if (!res) { finishSocial({ ...u, __local: true }, label); return; }
           if (res.offline) { ToastStore.push("Can't connect right now. Check your internet and try again.", { title: 'No connection', icon: 'user', tone: 'error' }); return; }
           const d = res.data || {};
-          if (d.client) { ClientStore.put(d.client); finishSocial({ ...u, __local: true, __isNew: !!d.isNew }, label); return; }
+          if (d.client) {
+            const c = ClientStore.put(d.client);
+            const full = [c.firstName, c.lastName].filter(Boolean).join(' ') || c.name || u.displayName;
+            finishSocial({ ...u, displayName: full, email: c.email || u.email, photoURL: c.photoURL || u.photoURL, __local: true, __isNew: !!d.isNew }, label);
+            return;
+          }
           if (d.code === 'social_disabled' || d.code === 'verify_failed') {
             ToastStore.push('Social sign-in is not available right now. Please sign in with your email and password.', { title: 'Use email sign-in', icon: 'user', tone: 'warn' });
             try { if (window.firebase && window.firebase.auth) window.firebase.auth().signOut(); } catch (e) {}
@@ -1053,6 +1063,7 @@
         });
         return;
       }
+      if (!email) { setGBusy(false); ToastStore.push('Google did not share an email address. Please try again, or use your email and password.', { title: 'Sign-in failed', icon: 'user', tone: 'error' }); return; }
       const existing = ClientStore.findByEmail(email);
 
       // Login enforcement: on the Log In tab, reject any social user who has
@@ -1248,7 +1259,7 @@
         ) : loggedIn ? (
           <div style={{ padding: '26px 22px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px', border: `1px solid ${T.line}`, borderRadius: 13, background: T.surface, marginBottom: 18 }}>
-              <div style={{ width: 48, height: 48, borderRadius: 999, background: T.blue, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, fontWeight: 800, flexShrink: 0, overflow: 'hidden' }}>{user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (user.firstName || 'U').charAt(0).toUpperCase()}</div>
+              <div style={{ width: 48, height: 48, borderRadius: 999, background: T.blue, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, fontWeight: 800, flexShrink: 0, overflow: 'hidden' }}>{user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.replaceWith(document.createTextNode((user.firstName || 'U').charAt(0).toUpperCase())); }} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (user.firstName || 'U').charAt(0).toUpperCase()}</div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 16, fontWeight: 800 }}>{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.firstName}</div>
                 {user.email && <div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>{user.email}</div>}
