@@ -1115,7 +1115,7 @@
           }
           if (d.code === 'wrong_password') { ToastStore.push('Incorrect password. ' + (d.left > 0 ? d.left + ' attempt' + (d.left === 1 ? '' : 's') + ' left before a 15-minute lock.' : 'Please try again.'), { title: 'Wrong password', icon: 'user', tone: 'error' }); return; }
           if (d.code === 'locked') { ToastStore.push('Too many wrong passwords. Try again in ' + (d.retryIn || 15) + ' minute' + (d.retryIn === 1 ? '' : 's') + ', or contact KAVO.', { title: 'Account locked', icon: 'user', tone: 'error' }); return; }
-          if (d.code === 'social') { ToastStore.push('This account uses ' + (d.provider || 'social') + ' sign-in. Continue with ' + (d.provider || 'Google, Instagram or Twitter') + '.', { title: 'Use social login', icon: 'user', tone: 'warn' }); return; }
+          if (d.code === 'social') { ToastStore.push('This account uses ' + (d.provider || 'social') + ' sign-in. Continue with ' + (d.provider || 'Google') + '.', { title: 'Use social login', icon: 'user', tone: 'warn' }); return; }
           if (d.code === 'use_email') { ToastStore.push('More than one account has this name. Please log in with your email.', { title: 'Use your email', icon: 'user', tone: 'warn' }); return; }
           if (d.code === 'no_password') { ToastStore.push('This account has no password yet. Please contact KAVO to reset it.', { title: 'Password needed', icon: 'user', tone: 'warn' }); return; }
           ToastStore.push('Sign-in failed. Please try again.', { title: 'Sign-in failed', icon: 'user', tone: 'error' });
@@ -1133,7 +1133,7 @@
       }
       // Social-only accounts have no password — send them to their provider.
       if (client.password == null) {
-        ToastStore.push('This account uses social sign-in. Continue with Google, Instagram or Twitter.', { title: 'Use social login', icon: 'user', tone: 'warn' });
+        ToastStore.push('This account uses Google sign-in. Continue with Google.', { title: 'Use social login', icon: 'user', tone: 'warn' });
         return;
       }
       if (client.password !== login.pw) {
@@ -1258,10 +1258,10 @@
                 <div style={{ flex: 1, height: 1, background: T.line }} />
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
-                {[['Google', 'google'], ['Instagram', 'instagram'], ['Twitter', 'twitter']].map(([label, kind]) => (
+                {[['Google', 'google'], ['Instagram', 'instagram'], ['Twitter', 'twitter']].filter(([, kind]) => (window.PPS_SOCIAL_PROVIDERS || ['google']).includes(kind)).map(([label, kind], i, arr) => (
                   <button key={kind} onClick={social(kind, label)} title={label}
                     style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: `1.5px solid ${T.line}`, background: '#fff', borderRadius: 11, padding: '11px 0', cursor: 'pointer', fontFamily: F, fontSize: 13, fontWeight: 700, color: T.ink }}>
-                    <SocialMark kind={kind} /></button>
+                    <SocialMark kind={kind} />{arr.length === 1 && <span>Continue with {label}</span>}</button>
                 ))}
               </div></React.Fragment>}
 
