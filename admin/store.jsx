@@ -307,7 +307,12 @@
       if (k === KEYS.orders) { state.orders = read(KEYS.orders, state.orders); emit(); }
       if (k === KEYS.clients) { state.clients = read(KEYS.clients, state.clients); emit(); }
     });
-    window.addEventListener('storage', (e) => { if (e.key === KEYS.inquiries) refreshInquiries(); });
+    // v52: another admin tab in this browser may receive new orders first; pick them up here too.
+    window.addEventListener('storage', (e) => {
+      if (e.key === KEYS.inquiries) refreshInquiries();
+      if (e.key === KEYS.orders) { state.orders = read(KEYS.orders, state.orders); emit(); }
+      if (e.key === KEYS.clients) { state.clients = read(KEYS.clients, state.clients); emit(); }
+    });
 
     // Keep at most `maxCount` products carrying `tagName`. Tagged products are kept
     // in array order (newest first); any beyond the cap (the oldest) have the tag

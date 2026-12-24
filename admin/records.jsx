@@ -354,6 +354,21 @@
           <Icon name="pin" size={18} color={T.blue} stroke={1.9} style={{ marginTop: 1, flexShrink: 0 }} />
           <div><div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.3 }}>Shipping address</div><div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink, marginTop: 3 }}>{o.address}</div></div>
         </div>
+        {(o.customerPhone || o.customerEmail || o.guest) && (() => {
+          const wa = String(o.customerPhone || '').replace(/\D/g, '').replace(/^0(?=7)/, '256');
+          return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '13px 15px', background: T.surface, borderRadius: 12, marginTop: 10, flexWrap: 'wrap' }}>
+              <Icon name="user" size={18} color={T.blue} stroke={1.9} style={{ flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.3 }}>Customer contact{o.guest ? ' · guest checkout (no account)' : ''}</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink, marginTop: 3 }}>{[o.customerName || o.clientName, o.customerPhone, o.customerEmail].filter(Boolean).join(' · ')}</div>
+              </div>
+              {wa.length >= 10 && <a href={'https://wa.me/' + wa + '?text=' + encodeURIComponent('Hello ' + (o.customerName || '') + ', this is KAVO Grid about your order ' + o.id + '.')} target="_blank" rel="noopener"
+                style={{ textDecoration: 'none', background: '#25D366', color: '#fff', fontSize: 13, fontWeight: 800, padding: '8px 13px', borderRadius: 10 }}>WhatsApp</a>}
+              {o.customerPhone && <a href={'tel:' + String(o.customerPhone).replace(/\s/g, '')} style={{ textDecoration: 'none', border: `1.5px solid ${T.line}`, color: T.ink, fontSize: 13, fontWeight: 800, padding: '7px 13px', borderRadius: 10, background: '#fff' }}>Call</a>}
+            </div>
+          );
+        })()}
       </Modal>
     );
   }
