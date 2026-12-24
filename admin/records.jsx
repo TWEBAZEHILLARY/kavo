@@ -6,9 +6,61 @@
     Field, Input, Textarea, Modal, ConfirmStore, useData, DataStore, ToastStore, Router, useAuth,
     A_money, A_fmtDate, A_relTime, A_uid, A_ORDER_STATUSES, A_INQUIRY_STATUSES } = window;
 
-  const Avatar = ({ name, size = 38, bg = T.blue }) => (
-    <div style={{ width: size, height: size, borderRadius: 999, background: bg, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.4, fontWeight: 800, flexShrink: 0 }}>{(name || 'U').charAt(0).toUpperCase()}</div>
+  const Avatar = ({ name, size = 38, bg = T.blue, photo }) => (
+    <div style={{ width: size, height: size, borderRadius: 999, background: bg, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.4, fontWeight: 800, flexShrink: 0, overflow: 'hidden' }}>{photo ? <img src={photo} alt="" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (name || 'U').charAt(0).toUpperCase()}</div>
   );
+
+  // v52: how a client signs in (Google / email) and their recent sign-ins.
+  const GoogleG = ({ size = 13 }) => (
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" style={{ flexShrink: 0 }}><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+  );
+  const methodsOf = (c) => {
+    const l = Array.isArray(c.providers) ? c.providers.slice() : [];
+    if (!l.length) { if (c.socialProvider) l.push(c.socialProvider); else if (c.signupMethod === 'Email' || c.source === 'Website') l.push('Email'); }
+    return l;
+  };
+  const MethodChip = ({ m }) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', borderRadius: 999, border: `1px solid ${T.line}`, background: '#fff', fontSize: 11.5, fontWeight: 800, color: T.ink, whiteSpace: 'nowrap' }}>
+      {m === 'Google' ? <GoogleG size={11} /> : <Icon name="user" size={11} color={T.sub} stroke={2} />}{m === 'Email' ? 'Email & password' : m}</span>
+  );
+  const whenStr = (iso) => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? '—' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  const placeStr = (m) => [m && m.city, m && m.country].filter(Boolean).join(', ');
+  const deviceStr = (m) => [m && m.device, m && m.browser && m.os ? m.browser + ' on ' + m.os : (m && (m.browser || m.os))].filter(Boolean).join(' · ');
+  function SignInPanel({ c }) {
+    const ms = methodsOf(c), hist = Array.isArray(c.loginHistory) ? c.loginHistory : [];
+    if (!ms.length && !c.lastLogin && !hist.length) return null;
+    const cell = (k, v) => (<div><div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>{k}</div><div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>{v}</div></div>);
+    return (
+      <div style={{ gridColumn: '1 / -1', border: `1px solid ${T.line}`, borderRadius: 12, padding: 16, background: T.surface }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <Avatar name={c.name || c.email} photo={c.photoURL} size={42} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>Website account</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 5 }}>{ms.map((m) => <MethodChip key={m} m={m} />)}{c.emailVerified && <span style={{ fontSize: 11.5, fontWeight: 800, color: T.green || '#15803D', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Icon name="check" size={12} color={T.green || '#15803D'} stroke={2.4} />Email verified by Google</span>}</div>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
+          {cell('Signed up', (c.signupMethod ? c.signupMethod + ' · ' : '') + whenStr(c.registrationDate || c.createdAt || c.registered))}
+          {cell('Last sign-in', whenStr(c.lastLogin) + (c.lastLoginMethod ? ' · ' + c.lastLoginMethod : ''))}
+          {cell('Sign-ins', String(c.loginCount || 0))}
+        </div>
+        {hist.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 6 }}>Recent sign-ins</div>
+            {hist.slice(0, 5).map((h, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderTop: i ? `1px solid ${T.line}` : 'none', fontSize: 12.5, fontWeight: 600, color: T.sub }}>
+                {h.method === 'Google' ? <GoogleG size={12} /> : <Icon name="user" size={12} color={T.sub} stroke={2} />}
+                <span style={{ color: T.ink, fontWeight: 700, minWidth: 150 }}>{whenStr(h.at)}</span>
+                <span style={{ flex: 1 }}>{deviceStr(h)}</span>
+                <span>{placeStr(h)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {c.googleUid && <div style={{ marginTop: 10, fontSize: 11.5, color: T.faint, fontWeight: 600 }}>Google user ID: {c.googleUid}</div>}
+      </div>
+    );
+  }
 
   // ════════════════════════════════ CLIENTS ════════════════════════════════
   // Display name resolves to the company first, falling back to the legacy
@@ -31,7 +83,8 @@
     const save = () => {
       if (readOnly) { ToastStore.push('Only admins can add or edit clients.', { title: 'Access denied', icon: 'lock', tone: 'error' }); return; }
       const companyName = (f.companyName || '').trim();
-      if (!companyName) { ToastStore.push('Company name is required.', { title: 'Missing company name', icon: 'minus', tone: 'error' }); return; }
+      const label = companyName || (f.name || '').trim();
+      if (!label) { ToastStore.push('Enter a company name.', { title: 'Missing company name', icon: 'minus', tone: 'error' }); return; }
       const rec = {
         ...f, companyName,
         name: isNew ? companyName : (f.name || companyName),
@@ -43,7 +96,7 @@
       };
       DataStore.saveClient(rec);
       onClose();
-      ToastStore.push(`${companyName} ${isNew ? 'added' : 'updated'}.`, { title: isNew ? 'Client added' : 'Client saved', icon: 'check', tone: 'ok' });
+      ToastStore.push(`${label} ${isNew ? 'added' : 'updated'}.`, { title: isNew ? 'Client added' : 'Client saved', icon: 'check', tone: 'ok' });
     };
 
     const Tab = ({ id, children }) => <button onClick={() => setTab(id)} style={{ flex: 1, border: 'none', background: 'none', cursor: 'pointer', fontFamily: F, fontSize: 14, fontWeight: 800, color: tab === id ? T.blue : T.sub, padding: '12px 0', borderBottom: `3px solid ${tab === id ? T.blue : 'transparent'}` }}>{children}</button>;
@@ -63,7 +116,8 @@
         )}
         {tab === 'details' ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <Field label="Company name" hint="required" full><Input value={f.companyName} onChange={set('companyName')} disabled={readOnly} style={roCss} placeholder="Client company" /></Field>
+            {!isNew && <SignInPanel c={client} />}
+            <Field label="Company name" hint={isNew || !f.name ? 'required' : 'optional for individual customers'} full><Input value={f.companyName} onChange={set('companyName')} disabled={readOnly} style={roCss} placeholder="Client company" /></Field>
             <Field label="Contact person" hint="optional"><Input value={f.contactPerson} onChange={set('contactPerson')} disabled={readOnly} style={roCss} /></Field>
             <Field label="TIN" hint="optional"><Input value={f.tin} onChange={set('tin')} disabled={readOnly} style={roCss} /></Field>
             <Field label="Phone" hint="optional"><Input value={f.phone} onChange={set('phone')} disabled={readOnly} style={roCss} /></Field>
@@ -175,22 +229,26 @@
       if (!isAdmin) { ToastStore.push('Only admins can delete clients.', { title: 'Access denied', icon: 'lock', tone: 'error' }); return; }
       ConfirmStore.open({ title: 'Delete client', sub: clientLabel(c), body: `Permanently delete ${clientLabel(c)}? This cannot be undone.`, confirmLabel: 'Delete', danger: true, onConfirm: () => { DataStore.deleteClient(c.id); ToastStore.push(`${clientLabel(c)} deleted.`, { title: 'Client deleted', icon: 'minus', tone: 'warn' }); } });
     };
-    const list = d.clients.filter((c) => !q.trim() || (clientLabel(c) + ' ' + (c.name || '') + ' ' + (c.email || '') + ' ' + (c.tin || '')).toLowerCase().includes(q.trim().toLowerCase()));
+    const list = d.clients.filter((c) => !q.trim() || (clientLabel(c) + ' ' + (c.name || '') + ' ' + (c.email || '') + ' ' + (c.phone || '') + ' ' + (c.tin || '') + ' ' + methodsOf(c).join(' ')).toLowerCase().includes(q.trim().toLowerCase()));
     const cols = [{ label: 'Company' }, { label: 'TIN' }, { label: 'Phone' }, { label: 'Email' }, { label: 'Created' }, { label: 'Orders', align: 'center' }, { label: 'Status', align: 'center' }, { label: '', align: 'right', width: isAdmin ? 92 : 60 }];
     return (
       <div>
         <PageHead title="Clients" sub={`${d.clients.length} client${d.clients.length === 1 ? '' : 's'}`}>
           {isAdmin && <Button icon="plus" onClick={() => setModal({ client: blankClient(), isNew: true })}>Add Client</Button>}
         </PageHead>
-        <Card pad={14} style={{ marginBottom: 16 }}><Search value={q} onChange={setQ} placeholder="Search by company, contact or TIN…" width={360} /></Card>
+        <Card pad={14} style={{ marginBottom: 16 }}><Search value={q} onChange={setQ} placeholder="Search by name, email, phone or TIN…" width={360} /></Card>
         {list.length === 0 ? <Card><Empty icon="user" title="No clients match" /></Card> : (
           <Table columns={cols}>
             {list.map((c, i) => (
               <Row key={c.id} i={i} onClick={() => setModal({ client: c, isNew: false })}>
                 <Td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <Avatar name={clientLabel(c)} bg={c.status === 'Suspended' ? T.sub : T.blue} />
-                    <div style={{ minWidth: 0 }}><div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>{clientLabel(c)}</div><div style={{ fontSize: 12, fontWeight: 600, color: T.sub }}>{c.contactPerson || c.email || '—'}</div></div>
+                    <Avatar name={clientLabel(c)} photo={c.photoURL} bg={c.status === 'Suspended' ? T.sub : T.blue} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink, display: 'flex', alignItems: 'center', gap: 6 }}>{clientLabel(c)}{methodsOf(c).includes('Google') && <span title="Signs in with Google" style={{ display: 'inline-flex' }}><GoogleG size={13} /></span>}</div>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: T.sub }}>{c.contactPerson || c.email || '—'}</div>
+                      {c.lastLogin && <div style={{ fontSize: 11.5, fontWeight: 600, color: T.faint }}>Last sign-in {A_relTime ? A_relTime(c.lastLogin) : whenStr(c.lastLogin)}{c.lastLoginMethod ? ' · ' + c.lastLoginMethod : ''}</div>}
+                    </div>
                   </div>
                 </Td>
                 <Td><span style={{ fontSize: 12.5, fontWeight: 600, color: c.tin ? T.sub : T.faint, fontVariantNumeric: 'tabular-nums' }}>{c.tin || '—'}</span></Td>
