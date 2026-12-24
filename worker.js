@@ -29,7 +29,7 @@ const PRIVATE_KEYS = new Set([
   'pps_deliveries', 'pps_lpos', 'pps_notifications', 'pps_users',
   'pps_receipts', 'pps_deliveries_seq', 'pps_lpos_seq',
   'pps_letters', 'pps_letters_seq', 'pps_letterhead',
-  'pps_accounts', 'pps_accounts_cfg'
+  'pps_accounts', 'pps_accounts_cfg', 'pps_vouchers'
 ]);
 const ALL_KEYS = new Set([...PUBLIC_KEYS, ...CUSTOMER_KEYS, ...PRIVATE_KEYS]);
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -583,7 +583,7 @@ export default {
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v52', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v53', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
