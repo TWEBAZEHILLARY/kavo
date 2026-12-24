@@ -196,6 +196,7 @@
           if (t) fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'x-client-token': t }, body: '{}' }).catch(() => {});
           localStorage.removeItem('pps_client_token');
           window.dispatchEvent(new Event('pps-client-auth'));
+          if (window.firebase && window.firebase.apps && window.firebase.apps.length) window.firebase.auth().signOut().catch(() => {});
         } catch (e) {}
         emit();
       },
@@ -999,6 +1000,10 @@
     const [login, setLogin] = React.useState({ id: '', pw: '', remember: true });
     const [signup, setSignup] = React.useState({ first: '', last: '', email: '', phone: '', address: '', pw: '', confirm: '', agree: false });
     const toggle = (k) => setShow((s) => ({ ...s, [k]: !s[k] }));
+    // v52: Google sign-in progress, and the "add your phone" step after it.
+    const [gBusy, setGBusy] = React.useState(false);
+    const [step, setStep] = React.useState(null);          // { fn, photo, isNew } while asking for a phone number
+    const [pf, setPf] = React.useState({ phone: '', address: '', busy: false, tried: false });
 
     const fld = { width: '100%', border: `1.5px solid ${T.line}`, borderRadius: 11, padding: '12px 14px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff', boxSizing: 'border-box' };
     const lbl = { fontSize: 13, fontWeight: 800, color: T.ink, marginBottom: 7, display: 'block' };
@@ -1026,11 +1031,12 @@
       if (!u.__local) {
         let idTok = Promise.resolve('');
         try { const cu = window.firebase && window.firebase.auth && window.firebase.auth().currentUser; if (cu) idTok = cu.getIdToken(); } catch (e) {}
-        idTok.catch(() => '').then((idToken) => authApi('social', { email, idToken, firstName: parts[0] || '', lastName: parts.slice(1).join(' '), provider: label, mode: tab })).then((res) => {
+        idTok.catch(() => '').then((idToken) => authApi('social', { email, idToken, firstName: parts[0] || '', lastName: parts.slice(1).join(' '), provider: label, mode: 'continue' })).then((res) => {
+          setGBusy(false);
           if (!res) { finishSocial({ ...u, __local: true }, label); return; }
           if (res.offline) { ToastStore.push("Can't connect right now. Check your internet and try again.", { title: 'No connection', icon: 'user', tone: 'error' }); return; }
           const d = res.data || {};
-          if (d.client) { ClientStore.put(d.client); finishSocial({ ...u, __local: true }, label); return; }
+          if (d.client) { ClientStore.put(d.client); finishSocial({ ...u, __local: true, __isNew: !!d.isNew }, label); return; }
           if (d.code === 'social_disabled' || d.code === 'verify_failed') {
             ToastStore.push('Social sign-in is not available right now. Please sign in with your email and password.', { title: 'Use email sign-in', icon: 'user', tone: 'warn' });
             try { if (window.firebase && window.firebase.auth) window.firebase.auth().signOut(); } catch (e) {}
@@ -1052,14 +1058,6 @@
       // Login enforcement: on the Log In tab, reject any social user who has
       // not previously signed up (manual or social). Sign them back out of
       // Firebase so no session leaks through.
-      if (tab === 'login' && !existing) {
-        ToastStore.push('No account found. Please sign up first with this email or use a different method.', { title: 'No account', icon: 'user', tone: 'error' });
-        try { if (window.firebase && window.firebase.auth) window.firebase.auth().signOut(); } catch (e) {}
-        setTab('signup'); setTouched(false);
-        if (email) setSignup((s) => ({ ...s, email }));
-        return;
-      }
-
       // Sign Up tab (or already-known user): create the client on first social
       // sign-up, then log in.
       let client = existing;
@@ -1071,21 +1069,55 @@
       const firstName = client.firstName || (client.name || '').split(' ')[0];
       const lastName = client.lastName || (client.name || '').split(' ').slice(1).join(' ');
       try { localStorage.setItem('pps_user', JSON.stringify({ firstName, lastName, email, photoURL: u.photoURL || '', uid: u.uid || client.id, provider: label })); } catch (e) {}
-      auth.login({ userId: client.id, firstName, lastName, email, photoURL: u.photoURL || '' });
+      auth.login({ userId: client.id, firstName, lastName, email, photoURL: u.photoURL || client.photoURL || '' });
+      setGBusy(false);
+      // Google shares name, email and photo, but not a phone number. Ask once so
+      // the KAVO team can call or WhatsApp about orders and deliveries.
       ModalStore.close();
-      ToastStore.push(`Welcome, ${firstName}!`, { title: 'Signed in with ' + label, icon: 'check', tone: 'ok' });
+      ToastStore.push(u.__isNew ? `Your account is ready, ${firstName}.` : `Welcome back, ${firstName}!`, { title: (u.__isNew ? 'Signed up with ' : 'Signed in with ') + label, icon: 'check', tone: 'ok' });
+    };
+    const savePhone = () => {
+      const digits = pf.phone.replace(/\D/g, '');
+      setPf((s) => ({ ...s, tried: true }));
+      if (digits.length < 9) { ToastStore.push('Enter a valid phone number, e.g. 0772 123 456.', { title: 'Check the number', icon: 'user', tone: 'error' }); return; }
+      setPf((s) => ({ ...s, busy: true }));
+      let tok = ''; try { tok = localStorage.getItem('pps_client_token') || ''; } catch (e) {}
+      const local = () => { const me = ClientStore.findByEmail(user && user.email); if (me) ClientStore.put({ ...me, phone: pf.phone.trim(), address: pf.address.trim() || me.address || '' }); };
+      fetch('/api/auth/profile', { method: 'POST', headers: { 'content-type': 'application/json', 'x-client-token': tok }, body: JSON.stringify({ phone: pf.phone.trim(), address: pf.address.trim() }) })
+        .then((r) => r.json()).then((d) => { if (d && d.client) ClientStore.put(d.client); else local(); }, local)
+        .then(() => { const fn = step && step.fn; setStep(null); ModalStore.close(); ToastStore.push(`Thanks${fn ? ', ' + fn : ''}. We'll use this number for your orders.`, { title: 'Phone number saved', icon: 'check', tone: 'ok' }); });
     };
     const social = (kind, label) => () => {
+      if (gBusy) return;
       if (!window.ppsSocialSignIn) { ToastStore.push('Sign-in failed. Please try again.', { title: 'Sign-in failed', icon: 'user', tone: 'error' }); return; }
-      window.ppsSocialSignIn(kind).then((u) => finishSocial(u, label)).catch((err) => {
+      // Google blocks sign-in inside the Facebook / Instagram / TikTok in-app browsers.
+      const inApp = window.KG_inAppBrowser && window.KG_inAppBrowser();
+      if (inApp) {
+        if (/Android/i.test(navigator.userAgent)) { location.href = 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end'; return; }
+        ToastStore.push('Google sign-in does not work inside the ' + inApp + ' app. Tap ••• and choose "Open in browser" (Safari), then sign in. Or use your email and password.', { title: 'Open in your browser', icon: 'user', tone: 'warn' });
+        return;
+      }
+      setGBusy(true);
+      window.ppsSocialSignIn(kind).then((u) => { if (u) finishSocial(u, label); }).catch((err) => {
+        setGBusy(false);
         const code = (err && err.code) || '';
-        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || code === 'auth/user-cancelled') {
           ToastStore.push('Sign-in was cancelled.', { title: 'Cancelled', icon: 'user', tone: 'warn' });
+        } else if (code === 'auth/network-request-failed') {
+          ToastStore.push("Can't reach Google right now. Check your internet and try again.", { title: 'No connection', icon: 'user', tone: 'error' });
+        } else if (code === 'pps/redirecting') {
+          // the page is moving to Google; nothing to show
         } else {
-          ToastStore.push('Sign-in failed. Please try again.', { title: 'Sign-in failed', icon: 'user', tone: 'error' });
+          ToastStore.push('Google sign-in did not finish. Please try again, or use your email and password.', { title: 'Sign-in failed', icon: 'user', tone: 'error' });
         }
       });
     };
+    // Coming back from a full-page Google sign-in (used when a popup is blocked).
+    React.useEffect(() => {
+      const take = () => { const u = window.__kgPendingSocial; if (!u) return; window.__kgPendingSocial = null; setGBusy(true); finishSocial(u, 'Google'); };
+      take(); window.addEventListener('kg-social-result', take);
+      return () => window.removeEventListener('kg-social-result', take);
+    }, []);
 
     const busyRef = React.useRef(false);
     const signedIn = (client, msg, title) => {
@@ -1195,8 +1227,25 @@
 
     return (
       <Overlay width={440} onClose={() => ModalStore.close()}>
-        <ModalHead title={loggedIn ? 'Your account' : 'Welcome'} sub={loggedIn ? user.email || 'Signed in' : 'Sign in or create an account'} onClose={() => ModalStore.close()} />
-        {loggedIn ? (
+        <ModalHead title={step ? (step.isNew ? 'One last step' : 'Add your phone number') : loggedIn ? 'Your account' : 'Welcome'} sub={step ? 'So we can confirm your orders' : loggedIn ? user.email || 'Signed in' : 'Sign in or create an account'} onClose={() => { setStep(null); ModalStore.close(); }} />
+        {step ? (
+          <div style={{ padding: '24px 22px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 16, border: `1px solid ${T.line}`, borderRadius: 13, background: T.surface, marginBottom: 18 }}>
+              <div style={{ width: 48, height: 48, borderRadius: 999, background: T.blue, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, fontWeight: 800, flexShrink: 0, overflow: 'hidden' }}>{step.photo ? <img src={step.photo} alt="" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (step.fn || 'U').charAt(0).toUpperCase()}</div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 800 }}>{step.isNew ? `Welcome to KAVO Grid, ${step.fn}` : `Welcome back, ${step.fn}`}</div>
+                <div style={{ fontSize: 13, color: T.sub, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><SocialMark kind="google" /> {step.isNew ? 'Account created with Google' : 'Signed in with Google'}</div>
+              </div>
+            </div>
+            <label style={lbl}>Phone / WhatsApp number</label>
+            <input type="tel" inputMode="tel" autoComplete="tel" autoFocus value={pf.phone} onChange={(e) => setPf((s) => ({ ...s, phone: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') savePhone(); }} placeholder="0772 123 456" style={{ ...fld, ...(pf.tried && pf.phone.replace(/\D/g, '').length < 9 ? { borderColor: T.red } : null) }} />
+            <label style={{ ...lbl, marginTop: 14 }}>Delivery address <span style={{ fontWeight: 600, color: T.sub }}>(optional)</span></label>
+            <input autoComplete="street-address" value={pf.address} onChange={(e) => setPf((s) => ({ ...s, address: e.target.value }))} placeholder="Plot / street, area, town" style={fld} />
+            <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, margin: '10px 0 18px' }}>We only use this to confirm orders and arrange delivery.</div>
+            <button onClick={savePhone} disabled={pf.busy} style={{ width: '100%', border: 'none', background: T.blue, color: '#fff', padding: 13, borderRadius: 11, fontSize: 14.5, fontWeight: 800, cursor: pf.busy ? 'default' : 'pointer', fontFamily: F, opacity: pf.busy ? 0.7 : 1, boxShadow: '0 6px 16px rgba(20,87,230,.3)' }}>{pf.busy ? 'Saving…' : 'Save and continue'}</button>
+            <button onClick={() => { const fn = step.fn; setStep(null); ModalStore.close(); ToastStore.push(`Welcome, ${fn}!`, { title: 'Signed in with Google', icon: 'check', tone: 'ok' }); }} style={{ width: '100%', border: 'none', background: 'none', color: T.sub, padding: 12, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: F, marginTop: 4 }}>Skip for now</button>
+          </div>
+        ) : loggedIn ? (
           <div style={{ padding: '26px 22px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px', border: `1px solid ${T.line}`, borderRadius: 13, background: T.surface, marginBottom: 18 }}>
               <div style={{ width: 48, height: 48, borderRadius: 999, background: T.blue, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, fontWeight: 800, flexShrink: 0, overflow: 'hidden' }}>{user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (user.firstName || 'U').charAt(0).toUpperCase()}</div>
@@ -1261,7 +1310,7 @@
                 {[['Google', 'google'], ['Instagram', 'instagram'], ['Twitter', 'twitter']].filter(([, kind]) => (window.PPS_SOCIAL_PROVIDERS || ['google']).includes(kind)).map(([label, kind], i, arr) => (
                   <button key={kind} onClick={social(kind, label)} title={label}
                     style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: `1.5px solid ${T.line}`, background: '#fff', borderRadius: 11, padding: '11px 0', cursor: 'pointer', fontFamily: F, fontSize: 13, fontWeight: 700, color: T.ink }}>
-                    <SocialMark kind={kind} />{arr.length === 1 && <span>Continue with {label}</span>}</button>
+                    <SocialMark kind={kind} />{arr.length === 1 && <span>{gBusy && kind === 'google' ? 'Connecting to Google…' : `Continue with ${label}`}</span>}</button>
                 ))}
               </div></React.Fragment>}
 
@@ -1887,7 +1936,12 @@
     const [gTouched, setGTouched] = React.useState(false);
     const setGf = (k) => (e) => { const v = e.target.value; setG((s) => ({ ...s, [k]: v })); };
     // Delivery fee is now location-based: charged for Kampala, arranged for outside.
-    const address = authed ? resolveClientAddress(AuthStore.get()) : String(g.address || '').trim();
+    // Signed-in customers (e.g. via Google) are only asked for what their account is missing.
+    const me = authed ? (ClientStore.findByEmail((AuthStore.get() || {}).email) || {}) : {};
+    const savedAddr = authed ? resolveClientAddress(AuthStore.get()) : '';
+    const [ad, setAd] = React.useState({ phone: '', address: '' });
+    const needPhone = authed && !String(me.phone || (AuthStore.get() || {}).phone || '').trim();
+    const address = authed ? (savedAddr || String(ad.address || '').trim()) : String(g.address || '').trim();
     const hasAddress = !!String(address || '').trim();
     const delCfg = getDeliveryCfg();
     const [phase, setPhase] = React.useState('confirm'); // confirm | success
@@ -1915,6 +1969,14 @@
       const items = cart.get().map((r) => ({ id: r.id, qty: r.qty }));
       const label = sel.key === 'On Delivery' ? 'Payment on Delivery' : sel.key === 'Pay in Store' ? 'Pay at our store' : 'Advance Payment';
       let buyer = AuthStore.get();
+      if (authed && (needPhone || (!savedAddr && address))) {
+        const phone = needPhone ? String(ad.phone || '').trim() : (me.phone || '');
+        buyer = { ...buyer, phone, address };
+        if (me.id) ClientStore.put({ ...me, phone: phone || me.phone || '', address: me.address || address });
+        let tok = ''; try { tok = localStorage.getItem('pps_client_token') || ''; } catch (e) {}
+        if (tok) fetch('/api/auth/profile', { method: 'POST', headers: { 'content-type': 'application/json', 'x-client-token': tok }, body: JSON.stringify({ phone: needPhone ? phone : '', address: savedAddr ? '' : address }) })
+          .then((r) => r.json()).then((d) => { if (d && d.client) ClientStore.put(d.client); }).catch(() => {});
+      } else if (authed && me.phone) buyer = { ...buyer, phone: me.phone };
       if (!authed) {
         const nm = String(g.name || '').trim().split(/\s+/);
         buyer = { firstName: nm[0] || 'Customer', lastName: nm.slice(1).join(' '), email: String(g.email || '').trim(), phone: String(g.phone || '').trim(), address, guest: true };
@@ -1952,14 +2014,17 @@
 
     const phoneOk = /^(\+?256|0)?7\d{8}$/.test(String(g.phone || '').replace(/[\s-]/g, '')) || String(g.phone || '').replace(/\D/g, '').length >= 10;
     const emailOk = !String(g.email || '').trim() || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(g.email).trim());
-    const guestErr = authed ? '' : String(g.name || '').trim().length < 2 ? 'Enter your full name.'
+    const adPhoneOk = String(ad.phone || '').replace(/\D/g, '').length >= 9;
+    const authErr = !authed ? '' : (needPhone && !adPhoneOk) ? 'Add a phone / WhatsApp number we can call, e.g. 0772 123 456.'
+      : (!pickup && !address) ? 'Enter your delivery address, or choose "Pay at our store" to collect.' : '';
+    const guestErr = authed ? authErr : String(g.name || '').trim().length < 2 ? 'Enter your full name.'
       : !phoneOk ? 'Enter a phone / WhatsApp number we can call, e.g. 0772 123 456.'
       : !emailOk ? 'Check your email address, or leave it empty.'
       : (!pickup && !address) ? 'Enter your delivery address, or choose "Pay at our store" to collect.' : '';
     const [placing, runPlace] = window.KG_useProgress(850);
     const placeOrder = () => {
       if (rows.length === 0) { ToastStore.push('Your cart is empty.', { title: 'Nothing to check out', icon: 'cart', tone: 'warn' }); return; }
-      if (!authed && guestErr) {
+      if (guestErr) {
         setGTouched(true);
         ToastStore.push(guestErr, { title: 'Add your details', icon: 'user', tone: 'warn' });
         const el = document.getElementById('kg-guest-details'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2016,6 +2081,22 @@
                   </div>
                 </div>
 
+                {authed && (needPhone || (!pickup && !savedAddr)) && (() => {
+                  const fl = { fontSize: 12.5, fontWeight: 800, color: T.ink, marginBottom: 5, display: 'block' };
+                  const fi = (bad) => ({ width: '100%', boxSizing: 'border-box', border: `1.5px solid ${gTouched && bad ? T.red : T.line}`, borderRadius: 11, padding: '11px 13px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff' });
+                  return (
+                    <div id="kg-guest-details" style={{ border: `1px solid ${T.line}`, borderRadius: 14, padding: '15px 16px', marginBottom: 16 }}>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 12 }}>Your details</div>
+                      <div style={{ display: 'grid', gap: 12 }}>
+                        {needPhone && <div><label style={fl}>Phone / WhatsApp</label><input value={ad.phone} onChange={(e) => { const v = e.target.value; setAd((s) => ({ ...s, phone: v })); }} autoComplete="tel" inputMode="tel" placeholder="0772 123 456" style={fi(!adPhoneOk)} /></div>}
+                        {!pickup && !savedAddr && <div><label style={fl}>Delivery address</label><textarea value={ad.address} onChange={(e) => { const v = e.target.value; setAd((s) => ({ ...s, address: v })); }} autoComplete="street-address" rows={2} placeholder="Plot / street, area, town — e.g. Plot 5 Bombo Rd, Wandegeya, Kampala" style={{ ...fi(!address), resize: 'vertical', lineHeight: 1.45 }} /></div>}
+                      </div>
+                      {gTouched && guestErr && <div style={{ fontSize: 12.5, fontWeight: 700, color: T.red, marginTop: 10 }}>{guestErr}</div>}
+                      <div style={{ fontSize: 12, fontWeight: 600, color: T.sub, marginTop: 10, lineHeight: 1.5 }}>Saved to your account, so you only enter it once.</div>
+                    </div>
+                  );
+                })()}
+
                 {!authed && (() => {
                   const fl = { fontSize: 12.5, fontWeight: 800, color: T.ink, marginBottom: 5, display: 'block' };
                   const fi = (bad) => ({ width: '100%', boxSizing: 'border-box', border: `1.5px solid ${gTouched && bad ? T.red : T.line}`, borderRadius: 11, padding: '11px 13px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff' });
@@ -2037,7 +2118,7 @@
                   );
                 })()}
 
-                {!pickup && delCfg.show && deliveryArea === 'outside' && delCfg.scope === 'kampala' && (authed || address) && (
+                {!pickup && delCfg.show && deliveryArea === 'outside' && delCfg.scope === 'kampala' && address && (
                   <div style={{ border: `1.5px solid ${T.amber}`, background: '#FFF8EC', borderRadius: 14, padding: '15px 16px', marginBottom: 16 }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 12 }}>
                       <Icon name="truck" size={19} color={T.amberInk} stroke={1.9} />
