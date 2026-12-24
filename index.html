@@ -290,15 +290,49 @@ body.pps-inline-open .ka-home-body{display:none}
           var ne = new Error('Firebase is not configured.'); ne.code = 'pps/not-configured'; reject(ne); return;
         }
         var provider;
-        if (kind === 'google') provider = new firebase.auth.GoogleAuthProvider();
+        if (kind === 'google') { provider = new firebase.auth.GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' }); }
         else if (kind === 'instagram' || kind === 'facebook') provider = new firebase.auth.FacebookAuthProvider(); // Instagram accounts sign in via Facebook Login
         else if (kind === 'twitter') provider = new firebase.auth.TwitterAuthProvider();
         else { var ue = new Error('Unknown provider.'); ue.code = 'pps/unknown-provider'; reject(ue); return; }
         firebase.auth().signInWithPopup(provider)
           .then(function (result) { resolve(result.user); })
-          .catch(reject);
+          .catch(function (err) {
+            // v52: if the browser blocks the popup, continue on a full Google page
+            // and come back here (handled by getRedirectResult below).
+            var c = err && err.code;
+            if (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-this-environment' || c === 'auth/web-storage-unsupported') {
+              try { sessionStorage.setItem('kg_social_redirect', '1'); } catch (e) {}
+              firebase.auth().signInWithRedirect(provider).catch(reject);
+              var re = new Error('Redirecting to Google.'); re.code = 'pps/redirecting'; reject(re); return;
+            }
+            reject(err);
+          });
       });
     };
+
+    // v52: Facebook / Instagram / TikTok in-app browsers are blocked by Google.
+    window.KG_inAppBrowser = function () {
+      var ua = navigator.userAgent || '';
+      if (/FBAN|FBAV|FB_IAB|FBIOS/.test(ua)) return 'Facebook';
+      if (/Instagram/.test(ua)) return 'Instagram';
+      if (/musical_ly|TikTok|BytedanceWebview/i.test(ua)) return 'TikTok';
+      if (/Snapchat/.test(ua)) return 'Snapchat';
+      if (/\bLine\//.test(ua)) return 'LINE';
+      return '';
+    };
+
+    // v52: finish a full-page Google sign-in after coming back to the site.
+    var pending = false; try { pending = sessionStorage.getItem('kg_social_redirect') === '1'; sessionStorage.removeItem('kg_social_redirect'); } catch (e) {}
+    if (ready && pending) {
+      firebase.auth().getRedirectResult().then(function (r) {
+        if (!r || !r.user) return;
+        window.__kgPendingSocial = r.user;
+        (function open() {
+          if (window.ModalStore) { window.ModalStore.open('login'); setTimeout(function () { window.dispatchEvent(new Event('kg-social-result')); }, 50); }
+          else setTimeout(open, 200);
+        })();
+      }).catch(function () {});
+    }
   })();
 </script>
 <body>

@@ -353,6 +353,9 @@ function ownRecords(key, list, who, gh) {
 // Social sign-in must prove the email with a Firebase ID token (RS256 JWT).
 let jwkCache = { at: 0, keys: null };
 const b64uBytes = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+// v52: the Firebase project id is public (it is in the website's config), so
+// it has a built-in default; a FIREBASE_PROJECT_ID variable still overrides it.
+const firebaseProject = (env) => String((env && env.FIREBASE_PROJECT_ID) || 'kavogrid-88c4e');
 async function verifyFirebase(idToken, projectId) {
   try {
     const [h, p, sig] = String(idToken || '').split('.');
@@ -369,7 +372,9 @@ async function verifyFirebase(idToken, projectId) {
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64uBytes(sig), new TextEncoder().encode(h + '.' + p));
     if (!ok || !pay.email || pay.email_verified === false) return null;
-    return { email: normEmail(pay.email) };
+    const fb = pay.firebase || {};
+    return { email: normEmail(pay.email), uid: String(pay.sub).slice(0, 128), name: clip(pay.name, 120), picture: /^https:\/\//.test(pay.picture || '') ? clip(pay.picture, 500) : '',
+      provider: fb.sign_in_provider === 'google.com' ? 'Google' : clip(fb.sign_in_provider || 'Social', 30) };
   } catch (e) { return null; }
 }
 async function casList(db, key, fn) {
@@ -421,11 +426,18 @@ function newClient(list, b, provider) {
     lastLogin: now.toISOString(), loginCount: 1,
   };
 }
-async function touchLogin(db, email) {
+// v52: where/how a client signed in, shown to the admin on the client record.
+function loginMeta(request, method) {
+  const cf = (request && request.cf) || {}, ui = uaInfo(request && request.headers.get('user-agent'));
+  return { at: new Date().toISOString(), method: method || 'Email', city: clip(cf.city, 60), country: clip(cf.country, 4), device: ui.device, browser: ui.browser, os: ui.os };
+}
+async function touchLogin(db, email, extra) {
   const e = normEmail(email);
   return casList(db, 'pps_clients', (l) => {
     const i = l.findIndex((c) => c && normEmail(c.email) === e); if (i < 0) return { out: null };
     const c = { ...l[i], lastLogin: new Date().toISOString(), loginCount: (Number(l[i].loginCount) || 0) + 1 };
+    if (extra && typeof extra === 'function') Object.assign(c, extra(c));
+    else if (extra) Object.assign(c, extra);
     delete c.password; const nl = l.slice(); nl[i] = c; return { list: nl, out: c };
   });
 }
@@ -449,7 +461,7 @@ async function handleAuth(path, request, env) {
     if (!ins.meta || ins.meta.changes !== 1) return json({ code: 'exists' }, 409);
     const client = await casList(db, 'pps_clients', (l) => {
       if (l.some((c) => c && normEmail(c.email) === email)) return { out: null };
-      const c = newClient(l, b, null); return { list: [c].concat(l), out: c };
+      const m = loginMeta(request, 'Email'); const c = { ...newClient(l, b, null), signupMethod: 'Email', providers: ['Email'], lastLoginMethod: 'Email', lastLoginInfo: m, loginHistory: [m] }; return { list: [c].concat(l), out: c };
     });
     if (!client) return json({ code: 'exists' }, 409);
     await db.prepare('UPDATE accounts SET client_id = ? WHERE email = ?').bind(client.id, email).run();
@@ -480,27 +492,64 @@ async function handleAuth(path, request, env) {
       return json({ code: 'wrong_password', left: 5 - fails }, 401);
     }
     await db.prepare('UPDATE accounts SET fails = 0, locked_until = 0, last_login = ? WHERE email = ?').bind(now, email).run();
-    const c = await touchLogin(db, email);
+    const meta = loginMeta(request, 'Email');
+    const c = await touchLogin(db, email, (x) => ({ lastLoginMethod: 'Email', lastLoginInfo: meta, loginHistory: [meta].concat(Array.isArray(x.loginHistory) ? x.loginHistory : []).slice(0, 10) }));
     return json({ client: publicClient(c || client), token: await issueClientToken(db, email, (c || client).id) });
   }
 
   if (path === 'social') {
-    if (!env.FIREBASE_PROJECT_ID) return json({ code: 'social_disabled' }, 403);
-    const proof = await verifyFirebase(b.idToken, env.FIREBASE_PROJECT_ID);
+    // v52: "Continue with Google" signs a known customer in and creates the
+    // account for a new one. Only details Google itself vouches for (in the
+    // signed token) are stored: verified email, name, photo and Google user id.
+    const proof = await verifyFirebase(b.idToken, firebaseProject(env));
     const email = proof && proof.email;
     if (!email) return json({ code: 'verify_failed' }, 401);
-    b.email = email;
+    const provider = proof.provider || 'Google';
+    const meta = loginMeta(request, provider);
+    const parts = (proof.name || '').trim().split(/\s+/).filter(Boolean);
+    b.email = email; b.firstName = parts[0] || String(b.firstName || ''); b.lastName = parts.length ? parts.slice(1).join(' ') : String(b.lastName || '');
+    const google = (x) => {
+      const o = { emailVerified: true, lastLoginMethod: provider, lastLoginInfo: meta, loginHistory: [meta].concat(Array.isArray(x.loginHistory) ? x.loginHistory : []).slice(0, 10) };
+      const provs = Array.isArray(x.providers) ? x.providers.slice() : [x.socialProvider || (x.signupMethod === 'Email' ? 'Email' : null)].filter(Boolean);
+      if (!provs.includes(provider)) provs.push(provider);
+      o.providers = provs;
+      if (proof.picture) o.photoURL = proof.picture;
+      if (provider === 'Google') o.googleUid = proof.uid;
+      if (!x.firstName && b.firstName) { o.firstName = b.firstName; o.lastName = b.lastName; }
+      if ((!x.name || x.name === String(x.email || '').split('@')[0]) && proof.name) o.name = proof.name;
+      return o;
+    };
     const list = await readClients(db);
     const existing = list.find((c) => c && normEmail(c.email) === email);
-    if (existing) { const c = await touchLogin(db, email); return json({ client: publicClient(c || existing), token: await issueClientToken(db, email, (c || existing).id) }); }
-    if (b.mode === 'login') return json({ code: 'no_account' }, 404);
-    const provider = String(b.provider || 'Social').slice(0, 30);
+    if (existing) {
+      const c = await touchLogin(db, email, google);
+      await ensureAccount(db, email, null, existing.id, provider);
+      return json({ client: publicClient(c || existing), token: await issueClientToken(db, email, (c || existing).id), isNew: false });
+    }
+    let created = false;
     const client = await casList(db, 'pps_clients', (l) => {
       const ex = l.find((c) => c && normEmail(c.email) === email); if (ex) return { out: ex };
-      const c = newClient(l, b, provider); return { list: [c].concat(l), out: c };
+      const c0 = newClient(l, b, provider); const c = { ...c0, signupMethod: provider, ...google(c0), loginCount: 1 };
+      created = true; return { list: [c].concat(l), out: c };
     });
     await ensureAccount(db, email, null, client.id, provider);
-    return json({ client: publicClient(client), token: await issueClientToken(db, email, client.id) });
+    return json({ client: publicClient(client), token: await issueClientToken(db, email, client.id), isNew: created });
+  }
+
+  // v52: a signed-in customer adds their phone / delivery address (for example
+  // right after signing up with Google, which does not share a phone number).
+  if (path === 'profile') {
+    const who = await clientOf(request, env);
+    if (!who || !who.email) return json({ code: 'signed_out' }, 401);
+    const phone = clip(String(b.phone || '').replace(/[^\d+ ]/g, '').trim(), 20), address = clip(String(b.address || '').trim(), 200);
+    if (phone && phone.replace(/\D/g, '').length < 9) return json({ code: 'bad_phone' }, 400);
+    const c = await casList(db, 'pps_clients', (l) => {
+      const i = l.findIndex((x) => x && normEmail(x.email) === who.email); if (i < 0) return { out: null };
+      const n = { ...l[i] }; if (phone) n.phone = phone; if (address) n.address = address; delete n.password;
+      const nl = l.slice(); nl[i] = n; return { list: nl, out: n };
+    });
+    if (!c) return json({ code: 'no_account' }, 404);
+    return json({ client: publicClient(c) });
   }
 
   if (path === 'logout') {
@@ -520,11 +569,21 @@ async function handleAuth(path, request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // v52: Google sign-in runs on kavogrid.org itself (Firebase's documented
+    // reverse-proxy setup), so customers see "continue to kavogrid.org" and the
+    // sign-in also works in Safari / browsers that block third-party storage.
+    if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
+      const target = 'https://' + firebaseProject(env) + '.firebaseapp.com' + url.pathname + url.search;
+      const h = new Headers(request.headers); h.delete('host'); h.delete('cookie');
+      const init = { method: request.method, headers: h, redirect: 'manual' };
+      if (request.method !== 'GET' && request.method !== 'HEAD') init.body = request.body;
+      return fetch(target, init);
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v45', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v52', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
@@ -666,7 +725,7 @@ export default {
       // Each device sends only the records it added or changed (and, for the
       // admin, the ones it deleted). The server applies them to the live list
       // atomically, so no device can ever overwrite another device's records.
-      const am = url.pathname.match(/^\/api\/auth\/(signup|login|social|logout)$/);
+      const am = url.pathname.match(/^\/api\/auth\/(signup|login|social|logout|profile)$/);
       if (am) {
         if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
         return await handleAuth(am[1], request, env);
