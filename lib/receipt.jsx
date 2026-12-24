@@ -58,6 +58,7 @@
       id: '#KG-' + seq,
       clientId: (user && user.userId) || '', clientName: name,
       customerName: name, customerEmail: (user && user.email) || '',
+      customerPhone: (user && (user.phone || user.tel)) || '', guest: !!(user && user.guest),
       address: addr,
       date: nowIso.slice(0, 10),
       items: lineItems,

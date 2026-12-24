@@ -61,7 +61,8 @@
       const el = b.querySelector('[data-on="1"]'); if (!el) { setR(null); return; }
       setR((old) => { prev.current = old; return { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; });
     };
-    React.useLayoutEffect(measure, [dep]);
+    // The parent's ref is attached after this child's layout effect on first paint, so measure again next frame.
+    React.useLayoutEffect(() => { measure(); const id = requestAnimationFrame(measure); return () => cancelAnimationFrame(id); }, [dep]);
     React.useEffect(() => { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure); }, []);
     if (!r) return null;
     const right = prev.current && r.l > prev.current.l;
@@ -180,4 +181,39 @@
   const synced = () => !!window.PPS_CLOUD_SYNC || Date.now() - T0 > 8000;
 
   Object.assign(window, { KG_GlideBg: GlideBg, KG_HoldBtn: HoldBtn, KG_useProgress: useProgress, KG_ProgressFill: ProgressFill, KG_SavedStore: SavedStore, KG_LiquidHeart: LiquidHeart, KG_SkelCard: SkelCard, KG_synced: synced, KG_calm: calm, KG_fine: fine });
+})();
+
+// ── Product search with typo tolerance (v52) ──────────────────────────────
+// Every word must match; if nothing matches exactly, words of 4+ letters may
+// be one letter off (two for long words), so "contacter" finds contactors.
+(function () {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9.+/ -]/g, ' ');
+  const lev = (a, b, max) => {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i]; let best = i;
+      for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < best) best = cur[j]; }
+      if (best > max) return max + 1; prev = cur;
+    }
+    return prev[b.length];
+  };
+  const hayOf = (p) => norm([p.name, p.sku, p.brand, p.cat || p.category, p.tags].join(' '));
+  function search(list, q, cat) {
+    const pool = cat && cat !== 'All' ? list.filter((p) => (p.cat || p.category) === cat) : list;
+    const toks = norm(q).split(/\s+/).filter(Boolean);
+    if (!toks.length) return pool.slice();
+    const exact = pool.filter((p) => { const h = hayOf(p); return toks.every((t) => h.includes(t)); });
+    if (exact.length) return exact;
+    return pool.filter((p) => {
+      const words = hayOf(p).split(/\s+/);
+      return toks.every((t) => {
+        if (words.some((w) => w.includes(t))) return true;
+        if (t.length < 4) return false;
+        const max = t.length > 6 ? 2 : 1;
+        return words.some((w) => w.length >= 3 && (lev(t, w, max) <= max || (w.length > t.length && lev(t, w.slice(0, t.length), max) <= max)));
+      });
+    });
+  }
+  window.KG_search = search;
 })();

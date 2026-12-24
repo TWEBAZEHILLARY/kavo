@@ -177,7 +177,7 @@ function Stars({ value = 4.5, size = 14, color = '#F5A524', empty = '#D9DDE3', g
 // A clean "product photo": real image when `img` (URL or Base64 data string)
 // is supplied, otherwise a soft tinted panel + category line icon placeholder.
 // Falls back to the icon automatically if the image fails to load.
-function ProductShot({ icon, bg = '#F1F4F9', tint = '#9AA7BD', pad = 22, radius = 0, style, img }) {
+function ProductShot({ icon, bg = '#F1F4F9', tint = '#9AA7BD', pad = 22, radius = 0, style, img, alt = '' }) {
   const [failed, setFailed] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   React.useEffect(() => { setFailed(false); setLoaded(false); }, [img]);
@@ -188,7 +188,7 @@ function ProductShot({ icon, bg = '#F1F4F9', tint = '#9AA7BD', pad = 22, radius 
       {showImg ? (
         <React.Fragment>
           {!loaded && <div className="kg-skel" aria-hidden="true" style={{ position: 'absolute', inset: 0 }} />}
-          <img src={img} alt="" loading="lazy" onError={() => setFailed(true)} onLoad={() => setLoaded(true)}
+          <img src={img} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} onLoad={() => setLoaded(true)}
             ref={(el) => { if (el && el.complete && el.naturalWidth && !loaded) setLoaded(true); }}
             style={{ position: 'relative', width: '100%', height: '100%', objectFit: 'contain', display: 'block', opacity: loaded ? 1 : 0, transform: loaded ? 'none' : 'scale(.97)', transition: 'opacity .35s ease, transform .45s ease' }} />
         </React.Fragment>
@@ -224,7 +224,7 @@ function loadProducts() {
           const stock = isNaN(n) ? (p.stock || 'In stock') : (n > 5 ? 'In stock' : n > 0 ? 'Low stock' : (p.imported ? 'Available on order' : 'Out of stock'));
           return {
             ...p, ugx, was: ugx == null ? null : was, priceOnRequest: ugx == null, cat: ((p.cat || p.category) === 'Automation' ? 'Tech' : (p.cat || p.category)), icon: p.icon || 'box',
-            brand: p.brand || 'KAVO', rating: p.rating || 4.5, reviews: p.reviews || 0,
+            brand: p.brand || '', rating: p.rating || 4.5, reviews: p.reviews || 0,
             badge: p.badge || (p.tags && p.tags[0]) || null, spec, stock,
           };
         });
@@ -293,7 +293,7 @@ function productFaqs(p) {
     { q: 'Delivery & Collection', a: 'Collect from our store, or we deliver. Kampala delivery is charged at checkout; delivery outside Kampala is quoted on WhatsApp. Delivery dates are confirmed when you order.' },
     { q: 'Product Specifications', a: `${p.spec}. Supplied with the manufacturer datasheet and, where applicable, a certificate of conformity. SKU ${p.sku}.` },
     { q: 'Payment', a: 'Pay at our store, pay on delivery, or pay in advance by mobile money or bank transfer before delivery. Imported and made-to-order items are paid before we order them.' },
-    { q: 'Warranty Information', a: `Covered by the ${p.brand} manufacturer warranty against defects. Contact us and we help you with the claim.` },
+    { q: 'Warranty Information', a: `Covered by the ${p.brand ? p.brand + ' ' : ''}manufacturer warranty against defects. Contact us and we help you with the claim.` },
     { q: 'Bulk & Project Pricing', a: 'Buying in quantity or for a project? Send us your list on WhatsApp or through Request a quote and we reply with a written quotation.' },
   ];
 }
@@ -320,7 +320,7 @@ function productDetail(p) {
     reviewsCount: p.reviews,
     specList: parseSpecs(p.specs),
     adminDescription: adminDesc,
-    description: adminDesc || `Genuine ${p.brand} ${p.name.replace(p.brand + ' ', '')} — ${p.spec}. Ask us for the datasheet, availability and delivery time.`,
+    description: adminDesc || `${p.brand ? 'Genuine ' + p.brand + ' ' + p.name.replace(p.brand + ' ', '') : p.name} — ${p.spec}. Ask us for the datasheet, availability and delivery time.`,
     highlights: ['Pay at our store', 'Pay on delivery', 'Advance payment'],
     reviews: productReviews(p),
     faqs: productFaqs(p),

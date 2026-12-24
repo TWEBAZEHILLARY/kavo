@@ -5,6 +5,8 @@
 (function () {
   const { Icon, Stars, AnimatedPrice, ProductShot, PRODUCTS, CATEGORIES, productDetail, SAMPLE_ORDER } = window;
   const F = "'Plus Jakarta Sans', system-ui, sans-serif";
+  // v52: Google / Instagram / Twitter sign-in only shows once Firebase is set up in lib/firebase-config.js.
+  const SOCIAL_ON = (() => { try { const c = window.PPS_FIREBASE_CONFIG || {}; return !!(c.apiKey && c.projectId && !/YOUR_/.test(JSON.stringify(c))); } catch (e) { return false; } })();
   const T = {
     ink: '#0B1A33', sub: '#5A6B85', blue: '#1457E6', blueDk: '#0E3FB0',
     amber: '#FFB020', amberInk: '#5A3A00', surface: '#F4F7FC', line: '#E4E9F2',
@@ -248,6 +250,42 @@
     };
   })();
 
+  // v52: every product has its own address (kavogrid.org/?p=SKU) so it can be
+  // shared on WhatsApp and found by Google. Opening a product updates the
+  // address bar and page title; opening such a link shows that product.
+  (() => {
+    const BASE_TITLE = document.title;
+    const descTag = document.querySelector('meta[name="description"]');
+    const BASE_DESC = descTag ? descTag.content : '';
+    const canon = document.querySelector('link[rel="canonical"]');
+    const BASE_CANON = canon ? canon.href : '';
+    const slug = (p) => encodeURIComponent(String(p.sku || p.id));
+    const findBy = (v) => { const x = decodeURIComponent(String(v || '')).toLowerCase(); return PRODUCTS.find((p) => String(p.sku || '').toLowerCase() === x) || PRODUCTS.find((p) => String(p.id) === x); };
+    let shown = null;
+    ModalStore.sub((cur) => {
+      try {
+        const d = ModalStore.getData();
+        const p = cur === 'productDetails' && d && PRODUCTS.find((x) => x.id === d.id);
+        const url = new URL(location.href);
+        if (p) {
+          if (shown !== p.id) {
+            url.searchParams.set('p', String(p.sku || p.id)); history.replaceState(null, '', url.pathname + url.search + url.hash);
+            document.title = p.name + (p.sku ? ' (' + p.sku + ')' : '') + ' | KAVO Grid Uganda';
+            if (descTag) descTag.content = (p.name + ' — ' + (p.description || p.spec || '')).slice(0, 155);
+            if (canon) canon.href = location.origin + '/?p=' + slug(p);
+          }
+          shown = p.id;
+        } else if (shown) {
+          shown = null; url.searchParams.delete('p'); history.replaceState(null, '', url.pathname + url.search + url.hash);
+          document.title = BASE_TITLE; if (descTag) descTag.content = BASE_DESC; if (canon) canon.href = BASE_CANON;
+        }
+      } catch (e) {}
+    });
+    const open = () => { try { const v = new URLSearchParams(location.search).get('p'); const p = v && findBy(v); if (p) ModalStore.open('productDetails', { id: p.id }); } catch (e) {} };
+    window.KG_openFromUrl = open;
+    window.KG_productUrl = (p) => location.origin + '/?p=' + slug(p);
+  })();
+
   const tone = { ok: T.green, warn: T.amber, error: T.red, info: T.blue };
 
   // ── Shared modal shell ──
@@ -351,11 +389,17 @@
     const chipRef = React.useRef(null);
     const [q, setQ] = React.useState('');
     const cats = ['All', ...CATEGORIES.map((c) => c.name)];
-    const list = PRODUCTS.filter((p) => {
-      if (cat !== 'All' && p.cat !== cat) return false;
-      if (q.trim()) { const s = (p.name + ' ' + p.sku + ' ' + p.cat).toLowerCase(); if (!s.includes(q.trim().toLowerCase())) return false; }
-      return true;
-    });
+    const [sort, setSort] = React.useState('new');
+    const [brand, setBrand] = React.useState('All brands');
+    const inCat = cat === 'All' ? PRODUCTS : PRODUCTS.filter((p) => p.cat === cat);
+    const brands = ['All brands', ...Array.from(new Set(inCat.map((p) => p.brand).filter(Boolean))).sort((a, b) => a.localeCompare(b))];
+    const priceOf = (p) => (p.priceOnRequest || !p.ugx ? Infinity : p.ugx);
+    let list = window.KG_search(PRODUCTS, q.trim(), cat);
+    if (brand !== 'All brands') list = list.filter((p) => p.brand === brand);
+    if (sort === 'low') list = list.slice().sort((a, b) => priceOf(a) - priceOf(b));
+    else if (sort === 'high') list = list.slice().sort((a, b) => (priceOf(b) === Infinity ? -1 : priceOf(b)) - (priceOf(a) === Infinity ? -1 : priceOf(a)));
+    else if (sort === 'az') list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const selCss = { height: 38, border: `1.5px solid ${T.line}`, borderRadius: 10, padding: '0 10px', fontFamily: F, fontSize: 13, fontWeight: 700, color: T.ink, background: '#fff', cursor: 'pointer' };
     return (
       <Overlay width={1080} onClose={() => ModalStore.close()}>
         <ModalHead title="Catalogue" sub={`${PRODUCTS.length} products · pay at our store, on delivery or in advance`} onClose={() => ModalStore.close()}>
@@ -370,9 +414,17 @@
 
         <div ref={chipRef} style={{ position: 'relative', flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', gap: 8, padding: '14px 22px', borderBottom: `1px solid ${T.line}` }}>
           <window.KG_GlideBg box={chipRef} dep={cat} />
+          <div style={{ order: 99, flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>{list.length} {list.length === 1 ? 'product' : 'products'}</span>
+            <div style={{ flex: 1 }} />
+            {brands.length > 2 && <select aria-label="Filter by brand" value={brand} onChange={(e) => setBrand(e.target.value)} style={selCss}>{brands.map((b) => <option key={b}>{b}</option>)}</select>}
+            <select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value)} style={selCss}>
+              <option value="new">Newest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="az">Name: A to Z</option>
+            </select>
+          </div>
           {cats.map((c) => {
             const on = c === cat;
-            return <button key={c} data-on={on ? '1' : '0'} onClick={() => setCat(c)}
+            return <button key={c} data-on={on ? '1' : '0'} onClick={() => { setCat(c); setBrand('All brands'); }}
               style={{ position: 'relative', border: `1.5px solid ${on ? 'transparent' : T.line}`, background: on ? 'transparent' : '#fff', color: on ? '#fff' : T.ink, cursor: 'pointer', fontFamily: F,
                 padding: '8px 14px', borderRadius: 999, fontSize: 13, fontWeight: 700, transition: 'color .2s, border-color .2s' }}>{c}</button>;
           })}
@@ -397,9 +449,9 @@
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(196px, 1fr))', gap: 14 }}>
               {list.map((p) => (
                 <div key={p.id} onClick={() => ModalStore.open('productDetails', { id: p.id })} style={{ background: '#fff', border: `1px solid ${T.line}`, borderRadius: 14, overflow: 'hidden', display: 'flex', flexDirection: 'column', cursor: 'pointer' }}>
-                  <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
+                  <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
                   <div style={{ padding: '12px 13px 13px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                    <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand}</div>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
                     <div style={{ fontSize: 13.5, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '4px 0 6px', minHeight: 35 }}>{p.name}</div>
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, fontVariantNumeric: 'tabular-nums', marginBottom: 10 }}>{p.sku}</div>
                     <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -450,7 +502,7 @@
                 const p = PRODUCTS.find((x) => x.id === r.id); if (!p) return null;
                 return (
                   <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px 0', borderBottom: `1px solid ${T.line}` }}>
-                    <div style={{ width: 64, height: 64, borderRadius: 11, overflow: 'hidden', flexShrink: 0, border: `1px solid ${T.line}` }}><ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={14} /></div>
+                    <div style={{ width: 64, height: 64, borderRadius: 11, overflow: 'hidden', flexShrink: 0, border: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={14} /></div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{p.name}</div>
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, margin: '3px 0 8px' }}>{p.sku}</div>
@@ -495,10 +547,7 @@
               </div>
               <div style={{ display: 'flex', gap: 12 }}>
                 <window.KG_HoldBtn doneLabel="Cleared" style={{ flex: '0 0 auto' }} onConfirm={() => { cart.clear(); ToastStore.push('All items removed from your cart.', { title: 'Cart cleared', icon: 'check', tone: 'warn' }); }}>Hold to clear cart</window.KG_HoldBtn>
-                <button onClick={() => {
-                    if (!AuthStore.isLoggedIn()) { ToastStore.push('Please log in to proceed with checkout.', { title: 'Sign in required', icon: 'user', tone: 'warn' }); ModalStore.open('login'); return; }
-                    ModalStore.open('checkout');
-                  }}
+                <button onClick={() => ModalStore.open('checkout')}
                   style={{ flex: 1, border: 'none', background: T.blue, color: '#fff', padding: '13px 18px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F, boxShadow: '0 6px 16px rgba(20,87,230,.3)' }}>Proceed to checkout</button>
               </div>
             </div>
@@ -741,12 +790,13 @@
       if (pend) setTimeout(() => ModalStore.open('myInquiries', { id: pend }), 1200);
       // v43: product links for WhatsApp / Facebook catalogues: kavogrid.org/?p=<SKU or id>
       let pq = ''; try { pq = new URLSearchParams(location.search).get('p') || ''; } catch (e) {}
-      if (pq) {
+      if (pq && !window.__kgDeepLinkDone) {
+        window.__kgDeepLinkDone = true; // v52: once per visit (this component remounts)
         const want = pq.toLowerCase().replace(/\s+/g, '');
         let tries = 0;
         const tryOpen = () => {
           const hit = (PRODUCTS || []).find((x) => String(x.id) === pq || String(x.sku || '').toLowerCase().replace(/\s+/g, '') === want);
-          if (hit) { ModalStore.open('productDetails', { id: hit.id }); try { const u = new URL(location.href); u.searchParams.delete('p'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (e) {} }
+          if (hit) { ModalStore.open('productDetails', { id: hit.id }); }
           else if (++tries < 20) setTimeout(tryOpen, 500);
         };
         setTimeout(tryOpen, 300);
@@ -1176,7 +1226,7 @@
               {tab === 'login' ? (
                 <React.Fragment>
                   <div style={{ marginBottom: 14 }}><label style={lbl}>Username or Email</label><input value={login.id} onChange={(e) => setLogin((s) => ({ ...s, id: e.target.value }))} placeholder="jane@company.co.ug" style={{ ...fld, ...err(!login.id.trim()) }} /></div>
-                  <div style={{ marginBottom: 12 }}><label style={lbl}>Password</label>{PwField({ k: 'login', value: login.pw, onChange: (e) => setLogin((s) => ({ ...s, pw: e.target.value })), placeholder: '••••••••', invalid: !login.pw.trim() })}</div>
+                  <div style={{ marginBottom: 12 }}><label style={lbl}>Password</label>{PwField({ k: 'login', value: login.pw, onChange: (e) => setLogin((s) => ({ ...s, pw: e.target.value })), placeholder: 'Enter your password', invalid: !login.pw.trim() })}</div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: T.ink, cursor: 'pointer' }}>
                       <input type="checkbox" checked={login.remember} onChange={(e) => setLogin((s) => ({ ...s, remember: e.target.checked }))} style={{ width: 16, height: 16, accentColor: T.blue, cursor: 'pointer' }} /> Remember me</label>
@@ -1202,7 +1252,7 @@
                 </React.Fragment>
               )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 16px' }}>
+              {SOCIAL_ON && <React.Fragment><div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 16px' }}>
                 <div style={{ flex: 1, height: 1, background: T.line }} />
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: T.sub }}>{tab === 'login' ? 'Or sign in with' : 'Or sign up with'}</span>
                 <div style={{ flex: 1, height: 1, background: T.line }} />
@@ -1213,7 +1263,7 @@
                     style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: `1.5px solid ${T.line}`, background: '#fff', borderRadius: 11, padding: '11px 0', cursor: 'pointer', fontFamily: F, fontSize: 13, fontWeight: 700, color: T.ink }}>
                     <SocialMark kind={kind} /></button>
                 ))}
-              </div>
+              </div></React.Fragment>}
 
               <div style={{ textAlign: 'center', fontSize: 13, fontWeight: 600, color: T.sub, marginTop: 20 }}>
                 {tab === 'login' ? (
@@ -1280,9 +1330,9 @@
     return (
       <div onClick={() => ModalStore.open('productDetails', { id: p.id })}
         style={{ width: 200, flexShrink: 0, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 13, overflow: 'hidden', display: 'flex', flexDirection: 'column', cursor: 'pointer' }}>
-        <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
+        <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
         <div style={{ padding: '11px 12px 13px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <div style={{ fontSize: 10.5, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand}</div>
+          <div style={{ fontSize: 10.5, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
           <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, lineHeight: 1.3, margin: '4px 0 8px', minHeight: 32 }}>{p.name}</div>
           <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <AnimatedPrice ugx={p.ugx} style={{ fontSize: 14.5, fontWeight: 800, color: T.ink }} />
@@ -1319,13 +1369,13 @@
                 {gallery.map((g, i) => (
                   <button key={i} onClick={() => setShot(i)} aria-label={'Photo ' + (i + 1)}
                     style={{ width: 62, height: 62, padding: 0, borderRadius: 11, overflow: 'hidden', cursor: 'pointer', background: '#fff', border: `2px solid ${i === shot ? T.blue : T.line}`, opacity: i === shot ? 1 : 0.72, transition: 'opacity .15s, border-color .15s' }}>
-                    <ProductShot icon={p.icon} img={g} bg="#fff" tint="#A6B4CC" pad={6} />
+                    <ProductShot alt={p.name} icon={p.icon} img={g} bg="#fff" tint="#A6B4CC" pad={6} />
                   </button>
                 ))}
               </div>
             )}
             <div className="kg-pd-main" style={{ position: 'relative', flex: 1, minWidth: 0, borderRadius: 16, overflow: 'hidden', border: `1px solid ${T.line}`, background: T.surface, height: 360 }}>
-              <div key={shot} style={{ position: 'absolute', inset: 0, animation: 'kgPdFade .28s ease-out' }}><ProductShot icon={p.icon} img={cur} bg={T.surface} tint="#A6B4CC" pad={60} /></div>
+              <div key={shot} style={{ position: 'absolute', inset: 0, animation: 'kgPdFade .28s ease-out' }}><ProductShot alt={p.name} icon={p.icon} img={cur} bg={T.surface} tint="#A6B4CC" pad={60} /></div>
               {gallery.length > 1 && <React.Fragment>
                 <button onClick={() => step(-1)} aria-label="Previous photo" style={{ ...arrow, left: 10 }}>‹</button>
                 <button onClick={() => step(1)} aria-label="Next photo" style={{ ...arrow, right: 10 }}>›</button>
@@ -1336,7 +1386,7 @@
             </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: T.blue, letterSpacing: 0.5, textTransform: 'uppercase' }}>{p.brand}</div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: T.blue, letterSpacing: 0.5, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
               <div style={{ fontSize: 27, fontWeight: 800, color: T.ink, letterSpacing: -0.6, lineHeight: 1.15, margin: '6px 0 10px' }}>{p.name}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
                 {p.reviews.length > 0 && <React.Fragment><Stars value={p.rating} size={17} />
@@ -1518,7 +1568,7 @@
                     <tr key={it.id} style={{ borderBottom: `1px solid ${T.line}` }}>
                       <td style={cell}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
+                          <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
                           <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{p.name}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 2 }}>{p.sku}</div></div>
                         </div>
                       </td>
@@ -1831,8 +1881,13 @@
     const rows = cart.get();
     const subtotal = cart.subtotal();
     const importFees = cart.importFees();
+    // v52: guests can check out without an account — name, phone and address only.
+    const authed = AuthStore.isLoggedIn();
+    const [g, setG] = React.useState(() => { try { return JSON.parse(localStorage.getItem('kg_guest_contact')) || {}; } catch (e) { return {}; } });
+    const [gTouched, setGTouched] = React.useState(false);
+    const setGf = (k) => (e) => { const v = e.target.value; setG((s) => ({ ...s, [k]: v })); };
     // Delivery fee is now location-based: charged for Kampala, arranged for outside.
-    const address = resolveClientAddress(AuthStore.get());
+    const address = authed ? resolveClientAddress(AuthStore.get()) : String(g.address || '').trim();
     const hasAddress = !!String(address || '').trim();
     const delCfg = getDeliveryCfg();
     const [phase, setPhase] = React.useState('confirm'); // confirm | success
@@ -1859,8 +1914,15 @@
     const finalize = () => {
       const items = cart.get().map((r) => ({ id: r.id, qty: r.qty }));
       const label = sel.key === 'On Delivery' ? 'Payment on Delivery' : sel.key === 'Pay in Store' ? 'Pay at our store' : 'Advance Payment';
+      let buyer = AuthStore.get();
+      if (!authed) {
+        const nm = String(g.name || '').trim().split(/\s+/);
+        buyer = { firstName: nm[0] || 'Customer', lastName: nm.slice(1).join(' '), email: String(g.email || '').trim(), phone: String(g.phone || '').trim(), address, guest: true };
+        try { localStorage.setItem('kg_guest_contact', JSON.stringify({ name: g.name || '', phone: g.phone || '', email: g.email || '', address: g.address || '' })); } catch (e) {}
+        guestKey(true);
+      }
       const order = window.placeCustomerOrder
-        ? window.placeCustomerOrder({ user: AuthStore.get(), items, payment: label, paymentTerms: sel.key, amountDueNow: dueNow, balanceDue, importFees: cart.importFees(), transportFee: deliveryFee, deliveryArea, deliveryAddress: pickup ? ('Collect from KAVO Grid store, ' + STORE_ADDRESS) : address })
+        ? window.placeCustomerOrder({ user: buyer, items, payment: label, paymentTerms: sel.key, amountDueNow: dueNow, balanceDue, importFees: cart.importFees(), transportFee: deliveryFee, deliveryArea, deliveryAddress: pickup ? ('Collect from KAVO Grid store, ' + STORE_ADDRESS) : address })
         : null;
       setOrderId(order ? order.id : null);
       setAmount(dueNow);
@@ -1888,9 +1950,21 @@
         { title: sel.key === 'Advance Payment' ? 'Order placed' : 'Order confirmed', icon: 'check', tone: 'ok' });
     };
 
+    const phoneOk = /^(\+?256|0)?7\d{8}$/.test(String(g.phone || '').replace(/[\s-]/g, '')) || String(g.phone || '').replace(/\D/g, '').length >= 10;
+    const emailOk = !String(g.email || '').trim() || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(g.email).trim());
+    const guestErr = authed ? '' : String(g.name || '').trim().length < 2 ? 'Enter your full name.'
+      : !phoneOk ? 'Enter a phone / WhatsApp number we can call, e.g. 0772 123 456.'
+      : !emailOk ? 'Check your email address, or leave it empty.'
+      : (!pickup && !address) ? 'Enter your delivery address, or choose "Pay at our store" to collect.' : '';
     const [placing, runPlace] = window.KG_useProgress(850);
     const placeOrder = () => {
       if (rows.length === 0) { ToastStore.push('Your cart is empty.', { title: 'Nothing to check out', icon: 'cart', tone: 'warn' }); return; }
+      if (!authed && guestErr) {
+        setGTouched(true);
+        ToastStore.push(guestErr, { title: 'Add your details', icon: 'user', tone: 'warn' });
+        const el = document.getElementById('kg-guest-details'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       runPlace(finalize);
     };
 
@@ -1917,7 +1991,7 @@
                     const fee = p.imported === true ? (Number(p.import_fee) || 0) : 0;
                     return (
                       <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: idx === rows.length - 1 ? 'none' : `1px solid ${T.lineSoft || T.line}` }}>
-                        <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
+                        <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{p.name}</div>
                           <div style={{ fontSize: 11.5, fontWeight: 600, color: T.sub, marginTop: 2 }}>
@@ -1942,7 +2016,28 @@
                   </div>
                 </div>
 
-                {!pickup && delCfg.show && deliveryArea === 'outside' && delCfg.scope === 'kampala' && (
+                {!authed && (() => {
+                  const fl = { fontSize: 12.5, fontWeight: 800, color: T.ink, marginBottom: 5, display: 'block' };
+                  const fi = (bad) => ({ width: '100%', boxSizing: 'border-box', border: `1.5px solid ${gTouched && bad ? T.red : T.line}`, borderRadius: 11, padding: '11px 13px', fontSize: 14, fontFamily: F, color: T.ink, outline: 'none', background: '#fff' });
+                  return (
+                    <div id="kg-guest-details" style={{ border: `1px solid ${T.line}`, borderRadius: 14, padding: '15px 16px', marginBottom: 16 }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4 }}>Your details</div>
+                        <span style={{ fontSize: 12.5, fontWeight: 600, color: T.sub }}>Have an account? <span onClick={() => ModalStore.open('login')} style={{ color: T.blue, fontWeight: 800, cursor: 'pointer' }}>Sign in</span></span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
+                        <div><label style={fl}>Full name</label><input value={g.name || ''} onChange={setGf('name')} autoComplete="name" placeholder="Jane Okello" style={fi(String(g.name || '').trim().length < 2)} /></div>
+                        <div><label style={fl}>Phone / WhatsApp</label><input value={g.phone || ''} onChange={setGf('phone')} autoComplete="tel" inputMode="tel" placeholder="0772 123 456" style={fi(!phoneOk)} /></div>
+                        <div style={{ gridColumn: '1 / -1' }}><label style={fl}>Email <span style={{ color: T.sub, fontWeight: 600 }}>(optional, for your receipt)</span></label><input value={g.email || ''} onChange={setGf('email')} autoComplete="email" inputMode="email" placeholder="jane@company.co.ug" style={fi(!emailOk)} /></div>
+                        {!pickup && <div style={{ gridColumn: '1 / -1' }}><label style={fl}>Delivery address</label><textarea value={g.address || ''} onChange={setGf('address')} autoComplete="street-address" rows={2} placeholder="Plot / street, area, town — e.g. Plot 5 Bombo Rd, Wandegeya, Kampala" style={{ ...fi(!address), resize: 'vertical', lineHeight: 1.45 }} /></div>}
+                      </div>
+                      {gTouched && guestErr && <div style={{ fontSize: 12.5, fontWeight: 700, color: T.red, marginTop: 10 }}>{guestErr}</div>}
+                      <div style={{ fontSize: 12, fontWeight: 600, color: T.sub, marginTop: 10, lineHeight: 1.5 }}>No account needed. We call or WhatsApp you on this number to confirm your order.</div>
+                    </div>
+                  );
+                })()}
+
+                {!pickup && delCfg.show && deliveryArea === 'outside' && delCfg.scope === 'kampala' && (authed || address) && (
                   <div style={{ border: `1.5px solid ${T.amber}`, background: '#FFF8EC', borderRadius: 14, padding: '15px 16px', marginBottom: 16 }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 12 }}>
                       <Icon name="truck" size={19} color={T.amberInk} stroke={1.9} />
@@ -2038,7 +2133,9 @@
             </div>
           )}
           <div style={{ fontSize: 13, fontWeight: 600, color: T.sub, marginBottom: 22 }}>We'll notify you as your order moves through each stage.</div>
-          <button onClick={() => ModalStore.open('trackOrders')} style={{ width: '100%', border: 'none', background: T.blue, color: '#fff', padding: '13px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F, marginBottom: 10, boxShadow: '0 6px 16px rgba(20,87,230,.3)' }}>Track my order</button>
+          {authed ? <button onClick={() => ModalStore.open('trackOrders')} style={{ width: '100%', border: 'none', background: T.blue, color: '#fff', padding: '13px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F, marginBottom: 10, boxShadow: '0 6px 16px rgba(20,87,230,.3)' }}>Track my order</button> : (
+            <a href={'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent('Hello KAVO Grid, I placed order ' + (orderId || '') + ' on kavogrid.org.')} target="_blank" rel="noopener"
+              style={{ display: 'block', width: '100%', boxSizing: 'border-box', textDecoration: 'none', textAlign: 'center', border: 'none', background: '#25D366', color: '#fff', padding: '13px', borderRadius: 11, fontSize: 14, fontWeight: 800, fontFamily: F, marginBottom: 10 }}>Message us on WhatsApp about this order</a>)}
           <button onClick={() => ModalStore.close()} style={{ width: '100%', border: `1.5px solid ${T.line}`, background: '#fff', color: T.ink, padding: '13px', borderRadius: 11, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: F }}>Done</button>
         </div>
       </Overlay>
