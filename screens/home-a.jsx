@@ -29,7 +29,7 @@
       <div data-product-id={p.id} onClick={() => ModalStore.open('productDetails', { id: p.id })} style={{ width: w, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 14, overflow: 'hidden',
         display: 'flex', flexDirection: 'column', transition: 'box-shadow .18s, transform .18s', cursor: 'pointer' }}>
         <div style={{ position: 'relative', height: 168, background: T.surface, borderBottom: `1px solid ${T.line}` }}>
-          <ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" />
+          <ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" />
           {p.badge && <div style={{ position: 'absolute', top: 10, left: 10 }}>
             <Pill bg={p.badge === 'Best Seller' ? T.ink : p.badge === 'Deal' ? T.amber : T.blue}
               color={p.badge === 'Deal' ? T.amberInk : '#fff'}>{p.badge}</Pill></div>}
@@ -40,7 +40,7 @@
             display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 3px 8px rgba(229,72,77,.4)' }}><Icon name="fire" size={17} color="#fff" /></div>}
         </div>
         <div style={{ padding: '13px 14px 15px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.4, textTransform: 'uppercase' }}>{p.brand}</div>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.4, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '5px 0 8px', minHeight: 37 }}>{p.name}</div>
           {p.reviews > 0 ? <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
             <Stars value={p.rating} size={13} /><span style={{ fontSize: 12, color: T.sub, fontWeight: 600 }}>{p.rating} ({p.reviews})</span>
@@ -220,8 +220,20 @@
       const onDoc = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
       document.addEventListener('mousedown', onDoc); return () => document.removeEventListener('mousedown', onDoc);
     }, []);
+    const [scat, setScat] = React.useState('All');
+    const [listening, setListening] = React.useState(false);
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const voice = () => {
+      if (!SR || listening) return;
+      try {
+        const r = new SR(); r.lang = 'en-UG'; r.interimResults = false; r.maxAlternatives = 1;
+        r.onresult = (e) => { const t = (e.results[0] && e.results[0][0] && e.results[0][0].transcript) || ''; setQ(t); setDebounced(t); setOpen(true); setActive(0); };
+        r.onend = () => setListening(false); r.onerror = () => setListening(false);
+        setListening(true); r.start();
+      } catch (e) { setListening(false); }
+    };
     const term = debounced.trim().toLowerCase();
-    const results = term ? PRODUCTS.filter((p) => (p.name + ' ' + p.sku + ' ' + p.brand + ' ' + p.cat).toLowerCase().includes(term)).slice(0, 10) : [];
+    const results = term ? window.KG_search(PRODUCTS, term, scat).slice(0, 10) : [];
     const choose = (p) => { if (window.InterestStore) window.InterestStore.note({ q: debounced || q }); setOpen(false); setQ(''); ModalStore.open('productDetails', { id: p.id }); };
     const onKey = (e) => {
       if (!open || !results.length) { if (e.key === 'Enter' && results[0]) choose(results[0]); return; }
@@ -234,13 +246,21 @@
       <div ref={boxRef} className="ka-search" style={{ flex: 1, position: 'relative' }}>
         <div className="ka-search-bar" style={{ display: 'flex', alignItems: 'center', height: 50, border: `2px solid ${T.blue}`, borderRadius: 12, overflow: 'hidden', background: '#fff',
           boxShadow: focus ? '0 0 0 5px rgba(20,87,230,.14), 0 10px 28px rgba(20,87,230,.16)' : 'none', transform: focus && !window.KG_calm() ? 'translateY(-1px)' : 'none', transition: 'box-shadow .25s ease, transform .3s cubic-bezier(.34,1.56,.64,1)' }}>
-          <div className="ka-search-cat" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px', borderRight: `1px solid ${T.line}`, fontSize: 14, fontWeight: 700, color: T.ink, height: '100%' }}>
-            All <Icon name="chevronDown" size={15} color={T.sub} /></div>
+          <div className="ka-search-cat" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px', borderRight: `1px solid ${T.line}`, fontSize: 14, fontWeight: 700, color: T.ink, height: '100%', whiteSpace: 'nowrap', maxWidth: 170 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{scat}</span> <Icon name="chevronDown" size={15} color={T.sub} />
+            <select aria-label="Search in category" value={scat} onChange={(e) => { setScat(e.target.value); if (q) setOpen(true); inRef.current && inRef.current.focus(); }}
+              style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', fontSize: 16 }}>
+              {['All', ...CATEGORIES.map((c) => c.name)].map((c) => <option key={c} value={c}>{c}</option>)}
+            </select></div>
           <input ref={inRef} className="ka-search-input" aria-label="Search products" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }} onFocus={() => { setFocus(true); if (q) setOpen(true); }} onBlur={() => setFocus(false)} onKeyDown={onKey}
             placeholder={`Search ${PRODUCTS.length} products, brands and part numbers…`} style={{ flex: 1, border: 'none', outline: 'none', fontSize: 14.5, padding: '0 16px', fontFamily: F, color: T.ink, background: 'transparent' }} />
           <div className="ka-search-extra" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', color: T.sub }}>
             {!focus && !q && window.KG_fine() && <span style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, border: `1px solid ${T.line}`, borderRadius: 6, padding: '2px 7px', whiteSpace: 'nowrap' }}>{isMac ? '⌘K' : 'Ctrl K'}</span>}
-            <Icon name="mic" size={19} /><Icon name="camera" size={19} /></div>
+            {SR && <button type="button" onClick={voice} title={listening ? 'Listening…' : 'Search by voice'} aria-label="Search by voice"
+              style={{ border: 'none', background: listening ? '#FDECEC' : 'none', borderRadius: 8, padding: 4, cursor: 'pointer', display: 'flex', color: listening ? '#E5484D' : T.sub }}><Icon name="mic" size={19} /></button>}
+            <button type="button" title="Search by photo" aria-label="Search by photo"
+              onClick={() => { ModalStore.open('inquiry'); ToastStore.push('Upload a photo of the part or its nameplate and we will identify it and send you a price.', { title: 'Search by photo', icon: 'search', tone: 'info' }); }}
+              style={{ border: 'none', background: 'none', padding: 4, cursor: 'pointer', display: 'flex', color: T.sub }}><Icon name="camera" size={19} /></button></div>
           <button className="ka-search-btn" aria-label="Search" onClick={() => results[0] && choose(results[0])} style={{ height: '100%', border: 'none', background: T.blue, color: '#fff', padding: '0 22px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
             <Icon name="search" size={20} color="#fff" /></button>
         </div>
@@ -255,9 +275,9 @@
                   {results.map((p, i) => (
                     <div key={p.id} onMouseEnter={() => setActive(i)} onClick={() => choose(p)}
                       style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '11px 14px', cursor: 'pointer', background: i === active ? T.surface : '#fff', borderBottom: i < results.length - 1 ? `1px solid ${T.line}` : 'none' }}>
-                      <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
+                      <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand}</div>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
                         <div style={{ fontSize: 13.5, fontWeight: 600, color: T.ink, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 1 }}>{p.sku}</div>
                       </div>
@@ -547,7 +567,7 @@
             <div className="ka-banner-deco" style={{ position: 'absolute', right: -40, top: -40, width: 320, height: 320, borderRadius: '50%', background: 'rgba(255,255,255,.07)' }} />
             <div className="ka-banner-deco" style={{ position: 'absolute', right: 60, bottom: -60, width: 220, height: 220, borderRadius: '50%', background: 'rgba(255,176,32,.16)' }} />
             <Pill bg="rgba(255,255,255,.16)" color="#fff" style={{ alignSelf: 'flex-start', marginBottom: 16, position: 'relative', zIndex: 2, ...heroBlur }}>Industrial Supply, Delivered</Pill>
-            <div className="ka-hero-h1" style={{ fontSize: 54, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1.4, maxWidth: 620, position: 'relative', zIndex: 2, ...heroBlur }}>Every component your project runs on.</div>
+            <h1 className="ka-hero-h1" style={{ margin: 0, fontSize: 54, fontWeight: 800, lineHeight: 1.06, letterSpacing: -1.4, maxWidth: 620, position: 'relative', zIndex: 2, ...heroBlur }}>Every component your project runs on.</h1>
             <div className="ka-hero-sub" style={{ fontSize: 19, color: 'rgba(255,255,255,.85)', margin: '16px 0 30px', maxWidth: 560, lineHeight: 1.5, position: 'relative', zIndex: 2, ...heroBlur, transitionDelay: heroVideo ? '.15s' : '0s' }}>Breakers, contactors, control gear, lighting and solar. Pay at our store, on delivery or in advance.</div>
             <div className="ka-hero-ctas" style={{ display: 'flex', gap: 12, position: 'relative', zIndex: 4 }}>
               <button data-magnet="" style={{ background: T.amber, color: T.amberInk, border: 'none', padding: '15px 28px', borderRadius: 11, fontSize: 16, fontWeight: 800, cursor: 'pointer', fontFamily: F }} onClick={() => openCat()}>Shop catalog</button>
@@ -596,7 +616,8 @@
               <div style={{ fontSize: 15.5, color: 'rgba(255,255,255,.82)', margin: '14px 0 24px', maxWidth: 460, lineHeight: 1.5 }}>Upload a datasheet or photo, set your quantity, and pick your currency. Our team replies with a written quotation.</div>
               <div className="ka-rfq-ctas" style={{ display: 'flex', gap: 12 }}>
                 <button style={{ background: T.amber, color: T.amberInk, border: 'none', padding: '13px 24px', borderRadius: 11, fontSize: 15, fontWeight: 800, cursor: 'pointer', fontFamily: F }} onClick={() => ModalStore.open('inquiry')}>Start an inquiry</button>
-                <button style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '13px 24px', borderRadius: 11, fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: F }}>How it works</button>
+                <button style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,.3)', padding: '13px 24px', borderRadius: 11, fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: F }}
+                  onClick={() => { const el = document.querySelector('.ka-rfq-steps'); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.animate && el.animate([{ background: 'rgba(255,176,32,.0)' }, { background: 'rgba(255,176,32,.16)' }, { background: 'rgba(255,176,32,.0)' }], { duration: 1400, delay: 300 }); }}>How it works</button>
               </div>
             </div>
             <div className="ka-rfq-steps" style={{ borderLeft: '1px solid rgba(255,255,255,.12)', padding: '32px 36px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 14 }}>
@@ -649,7 +670,7 @@
           </div>
           <div className="ka-footer-bottom" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 20, fontSize: 13 }}>
             <span>© 2026 KAVO Grid (U) Ltd. Prices in UGX.</span>
-            <span className="ka-pay" style={{ display: 'flex', gap: 10 }}>{['MTN MoMo', 'Airtel', 'Visa', 'Mastercard', 'PayPal'].map((p) => <span key={p} style={{ background: 'rgba(255,255,255,.1)', padding: '5px 11px', borderRadius: 7, fontSize: 12, fontWeight: 700, color: '#fff' }}>{p}</span>)}</span>
+            <span className="ka-pay" style={{ display: 'flex', gap: 10 }}>{['MTN MoMo', 'Airtel Money', 'Bank transfer', 'Cash'].map((p) => <span key={p} style={{ background: 'rgba(255,255,255,.1)', padding: '5px 11px', borderRadius: 7, fontSize: 12, fontWeight: 700, color: '#fff' }}>{p}</span>)}</span>
           </div>
         </div>
         <CommerceHost />
