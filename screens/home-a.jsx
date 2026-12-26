@@ -630,6 +630,25 @@
           </div>
         </div>
 
+        {/* v54: about us + company profile */}
+        <div className="ka-gut" style={{ padding: '34px 40px 0' }} id="about">
+          <div className="ka-about" style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 34, alignItems: 'center' }}>
+            <div>
+              <Pill bg={T.chip} color={T.blue} style={{ marginBottom: 14 }}>About KAVO Grid</Pill>
+              <div className="ka-about-h" style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.8, lineHeight: 1.14, maxWidth: 520 }}>Your partner for electrical, industrial and energy projects.</div>
+              <div style={{ fontSize: 15.5, color: T.sub, lineHeight: 1.65, margin: '14px 0 20px', maxWidth: 540 }}>KAVO Grid (U) Ltd is a registered Ugandan company in Kampala's Industrial Area. We supply genuine components, build tested control panels, carry out installations and source hard-to-find parts, so contractors, institutions and homes deal with one accountable partner.</div>
+              <div className="ka-about-facts" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 18px', marginBottom: 22 }}>
+                {[['shield', 'Genuine, traceable products'], ['doc', 'URA EFRIS e-invoicing'], ['panel', 'Panels built & tested'], ['truck', 'Store pickup or delivery']].map(([ic, t]) => (
+                  <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, fontWeight: 700 }}>
+                    <span style={{ width: 32, height: 32, borderRadius: 9, background: T.chip, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name={ic} size={17} color={T.blue} stroke={1.9} /></span>{t}</div>))}
+              </div>
+              <button style={{ background: 'none', border: `1.5px solid ${T.line}`, color: T.ink, padding: '12px 20px', borderRadius: 11, fontSize: 14.5, fontWeight: 800, cursor: 'pointer', fontFamily: F, display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => ModalStore.open('about')}>
+                More about us <Icon name="arrowRight" size={16} color={T.ink} /></button>
+            </div>
+            {window.CompanyProfileCard && <window.CompanyProfileCard />}
+          </div>
+        </div>
+
         {/* brands */}
         <div className="ka-gut" style={{ padding: '34px 40px 0' }} ref={brandsRef}>
           <div style={{ fontSize: 13, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14 }}>Brands we supply</div>
