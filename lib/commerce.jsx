@@ -1734,6 +1734,48 @@
   }
 
   // ── About Us modal ──
+  // v54: downloadable company profile (PDF at the site root), shown on the home page and in About Us.
+  const PROFILE = { pdf: '/KAVO-Grid-Company-Profile.pdf', cover: '/company-profile-cover.jpg', title: 'Company Profile 2027', meta: '12 pages · PDF · 3.3 MB' };
+  (function () {
+    if (document.getElementById('kg-cp-css')) return;
+    const st = document.createElement('style'); st.id = 'kg-cp-css';
+    st.textContent = '.kg-cp-cover{transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}'
+      + '.kg-cp:hover .kg-cp-cover{transform:rotate(-1deg) translateY(-4px)!important;box-shadow:0 22px 40px rgba(0,0,0,.35)!important}'
+      + '.kg-cp-btn{transition:transform .15s,filter .15s}.kg-cp-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}'
+      + '@media (max-width: 760px){.kg-cp{grid-template-columns:1fr!important;text-align:left}.kg-cp-art{justify-content:flex-start!important;padding:26px 22px 0!important}.kg-cp-body{padding:20px 22px 24px!important}.kg-cp-btns a{flex:1 1 auto;justify-content:center;min-height:46px}}'
+      + '@media (prefers-reduced-motion: reduce){.kg-cp-cover,.kg-cp-btn{transition:none}}';
+    document.head.appendChild(st);
+  })();
+  function CompanyProfileCard({ compact }) {
+    const coverW = compact ? 104 : 150;
+    return (
+      <div className="kg-cp" style={{ display: 'grid', gridTemplateColumns: `${coverW + (compact ? 48 : 70)}px 1fr`, borderRadius: compact ? 14 : 18, overflow: 'hidden', position: 'relative',
+        background: `linear-gradient(120deg, ${T.ink}, #16284A 60%, #1B3A7A)`, color: '#fff', border: compact ? `1px solid ${T.line}` : 'none' }}>
+        <div aria-hidden="true" style={{ position: 'absolute', right: -60, bottom: -80, width: 260, height: 260, borderRadius: '50%', border: '28px solid rgba(255,176,32,.12)' }} />
+        <div className="kg-cp-art" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: compact ? '20px 0 20px 22px' : '30px 0 30px 34px' }}>
+          <a href={PROFILE.pdf} target="_blank" rel="noopener" aria-label="Open the KAVO Grid company profile" style={{ display: 'block', lineHeight: 0 }}>
+            <img className="kg-cp-cover" src={PROFILE.cover} alt="KAVO Grid company profile cover" loading="lazy" width={coverW} height={Math.round(coverW * 1.414)}
+              style={{ width: coverW, height: Math.round(coverW * 1.414), objectFit: 'cover', borderRadius: 4, transform: 'rotate(-4deg)', boxShadow: '0 16px 30px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.12)' }} />
+          </a>
+        </div>
+        <div className="kg-cp-body" style={{ padding: compact ? '20px 22px' : '32px 36px', display: 'flex', flexDirection: 'column', justifyContent: 'center', position: 'relative', zIndex: 1 }}>
+          <span style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,176,32,.2)', color: T.amber, fontSize: 11, fontWeight: 800, letterSpacing: 0.4, padding: '4px 10px', borderRadius: 999, textTransform: 'uppercase' }}>
+            <Icon name="doc" size={13} color={T.amber} stroke={2} /> {PROFILE.title}</span>
+          <div style={{ fontSize: compact ? 18 : 24, fontWeight: 800, letterSpacing: -0.5, lineHeight: 1.2, margin: compact ? '10px 0 6px' : '14px 0 8px' }}>Get to know KAVO Grid in 12 pages</div>
+          <div style={{ fontSize: compact ? 13 : 14.5, color: 'rgba(255,255,255,.78)', lineHeight: 1.55, maxWidth: 460 }}>
+            Our services, product range, panel building, the sectors we serve and our company documents. Ideal for supplier registration and procurement files.</div>
+          <div className="kg-cp-btns" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: compact ? 14 : 20 }}>
+            <a className="kg-cp-btn" href={PROFILE.pdf} download="KAVO-Grid-Company-Profile-2027.pdf" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: T.amber, color: T.amberInk, padding: compact ? '10px 16px' : '13px 22px', borderRadius: 11, fontSize: 14, fontWeight: 800, textDecoration: 'none', fontFamily: F }}>
+              <Icon name="download" size={17} color={T.amberInk} stroke={2.2} /> Download PDF</a>
+            <a className="kg-cp-btn" href={PROFILE.pdf} target="_blank" rel="noopener" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,.1)', color: '#fff', border: '1px solid rgba(255,255,255,.28)', padding: compact ? '10px 16px' : '13px 22px', borderRadius: 11, fontSize: 14, fontWeight: 700, textDecoration: 'none', fontFamily: F }}>
+              View online <Icon name="arrowRight" size={16} color="#fff" /></a>
+          </div>
+          <div style={{ fontSize: 12, color: 'rgba(255,255,255,.55)', fontWeight: 600, marginTop: 10 }}>{PROFILE.meta}</div>
+        </div>
+      </div>
+    );
+  }
+
   function AboutModal() {
     const scrollTo = ModalStore.getData()?.scrollTo || null;
     const bodyRef = React.useRef(null);
@@ -1788,6 +1830,9 @@
               </div>
             ))}
           </div>
+
+          {/* v54: company profile */}
+          <div style={{ padding: '16px 24px 0' }}><CompanyProfileCard compact /></div>
 
           {/* contact */}
           <div ref={contactRef} style={{ padding: '20px 24px 26px' }}>
@@ -2510,7 +2555,7 @@
     document.head.appendChild(s);
   }
 
-  Object.assign(window, { CartStore, useCart, AuthStore, useAuth, ToastStore, ModalStore, CommerceHost, AddBtn, useInquiryInbox,
+  Object.assign(window, { CartStore, useCart, AuthStore, useAuth, ToastStore, ModalStore, CommerceHost, AddBtn, useInquiryInbox, CompanyProfileCard,
     openProductDetails: (id) => ModalStore.open('productDetails', { id }) });
 })();
 
