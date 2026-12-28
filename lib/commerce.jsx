@@ -455,7 +455,7 @@
                   <div style={{ padding: '12px 13px 13px', display: 'flex', flexDirection: 'column', flex: 1 }}>
                     <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
                     <div style={{ fontSize: 13.5, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '4px 0 6px', minHeight: 35 }}>{p.name}</div>
-                    <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, fontVariantNumeric: 'tabular-nums', marginBottom: 10 }}>{p.sku}</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, fontVariantNumeric: 'tabular-nums', marginBottom: 10 }}><span className="kg-sku">{p.sku}</span></div>
                     <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <AnimatedPrice ugx={p.ugx} style={{ fontSize: 16, fontWeight: 800, color: T.ink }} />
                       <AddBtn p={p} />
@@ -507,7 +507,7 @@
                     <div style={{ width: 64, height: 64, borderRadius: 11, overflow: 'hidden', flexShrink: 0, border: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={14} /></div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{p.name}</div>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, margin: '3px 0 8px' }}>{p.sku}</div>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, margin: '3px 0 8px' }}><span className="kg-sku">{p.sku}</span></div>
                       {p.imported === true && (Number(p.import_fee) || 0) > 0 && (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5, fontWeight: 800, color: T.amberInk, background: '#FFF4DC', padding: '2px 8px', borderRadius: 6, marginBottom: 8 }}>
                           + <AnimatedPrice ugx={Number(p.import_fee)} style={{ fontSize: 11.5, fontWeight: 800, color: T.amberInk }} /> import fee /unit
@@ -633,7 +633,7 @@
     const [lb, c] = fileBadge(a.name);
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 10, padding: '7px 9px', maxWidth: '100%', minWidth: 0 }}>
-        <span style={{ fontSize: 9.5, fontWeight: 800, color: '#fff', background: c, borderRadius: 5, padding: '4px 5px', flexShrink: 0, letterSpacing: 0.3 }}>{lb}</span>
+        <span style={{ fontSize: 11.5, fontWeight: 800, color: '#fff', background: c, borderRadius: 5, padding: '4px 5px', flexShrink: 0, letterSpacing: 0.3 }}>{lb}</span>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
           {a.size ? <div style={{ fontSize: 11, fontWeight: 600, color: T.sub }}>{fmtBytes(a.size)}</div> : null}
@@ -1392,7 +1392,7 @@
         style={{ width: 200, flexShrink: 0, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 13, overflow: 'hidden', display: 'flex', flexDirection: 'column', cursor: 'pointer' }}>
         <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
         <div style={{ padding: '11px 12px 13px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <div style={{ fontSize: 10.5, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
           <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, lineHeight: 1.3, margin: '4px 0 8px', minHeight: 32 }}>{p.name}</div>
           <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <AnimatedPrice ugx={p.ugx} style={{ fontSize: 14.5, fontWeight: 800, color: T.ink }} />
@@ -1434,8 +1434,8 @@
                 ))}
               </div>
             )}
-            <div className="kg-pd-main" style={{ position: 'relative', flex: 1, minWidth: 0, borderRadius: 16, overflow: 'hidden', border: `1px solid ${T.line}`, background: T.surface, height: 360 }}>
-              <div key={shot} style={{ position: 'absolute', inset: 0, animation: 'kgPdFade .28s ease-out' }}><ProductShot alt={p.name} icon={p.icon} img={cur} bg={T.surface} tint="#A6B4CC" pad={60} /></div>
+            <div className="kg-pd-main" style={{ position: 'relative', flex: 1, minWidth: 0, borderRadius: 16, overflow: 'hidden', border: `1px solid ${T.line}`, background: '#fff', height: 360 }}>
+              <div key={shot} style={{ position: 'absolute', inset: 0, animation: 'kgPdFade .28s ease-out' }}><ProductShot alt={p.name} icon={p.icon} img={cur} bg="#fff" tint="#A6B4CC" pad={60} /></div>
               {gallery.length > 1 && <React.Fragment>
                 <button onClick={() => step(-1)} aria-label="Previous photo" style={{ ...arrow, left: 10 }}>‹</button>
                 <button onClick={() => step(1)} aria-label="Next photo" style={{ ...arrow, right: 10 }}>›</button>
@@ -1452,8 +1452,8 @@
                 {p.reviews.length > 0 && <React.Fragment><Stars value={p.rating} size={17} />
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>{p.rating}</span>
                 <span style={{ fontSize: 13.5, fontWeight: 600, color: T.sub }}>· {p.reviewsCount} reviews</span></React.Fragment>}
-                <span style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>SKU {p.sku}</span>
-                <span style={{ fontSize: 12.5, fontWeight: 800, color: T.green, background: '#E5F4EC', padding: '3px 9px', borderRadius: 999, marginLeft: 4 }}>{p.stock}</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>SKU <span className="kg-sku">{p.sku}</span></span>
+                <span style={{ fontSize: 12.5, fontWeight: 800, padding: '3px 9px', borderRadius: 999, marginLeft: 4, ...(/out of stock/i.test(p.stock) ? { color: '#B42318', background: '#FDECEC' } : /only|low/i.test(p.stock) ? { color: '#9A5B00', background: '#FFF4E0' } : /order/i.test(p.stock) ? { color: T.blue, background: T.chip } : { color: T.green, background: '#E5F4EC' }) }}>{p.stock}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, marginBottom: 16 }}>
                 <AnimatedPrice ugx={p.ugx} style={{ fontSize: 32, fontWeight: 800, color: T.ink }} />
@@ -1466,7 +1466,7 @@
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 8, marginBottom: 18 }}>
                   {p.specList.filter((s) => s.k).slice(0, 4).map((s, i) => (
                     <div key={i} style={{ border: `1px solid ${T.line}`, borderRadius: 10, padding: '9px 12px', minWidth: 0 }}>
-                      <div style={{ fontSize: 10.5, fontWeight: 800, color: T.sub, letterSpacing: 0.5, textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.k}</div>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, letterSpacing: 0.5, textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.k}</div>
                       <div style={{ fontSize: 14, fontWeight: 800, color: T.ink, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.v}</div>
                     </div>
                   ))}
@@ -1629,7 +1629,7 @@
                       <td style={cell}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                           <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
-                          <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{p.name}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 2 }}>{p.sku}</div></div>
+                          <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{p.name}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 2 }}><span className="kg-sku">{p.sku}</span></div></div>
                         </div>
                       </td>
                       <td style={{ ...cell, fontWeight: 600, color: T.sub }}>{it.size}</td>
@@ -2456,7 +2456,7 @@
                     <td style={cell}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{it.name}</div>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 2 }}>{it.sku}</div>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 2 }}><span className="kg-sku">{it.sku}</span></div>
                         {it.imported && it.import_fee > 0 && (
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: T.amberInk, background: '#FFF4DC', padding: '2px 8px', borderRadius: 6, marginTop: 5 }}>
                             Import Fee: <AnimatedPrice ugx={it.import_fee} style={{ fontSize: 11, fontWeight: 800, color: T.amberInk }} /> /unit

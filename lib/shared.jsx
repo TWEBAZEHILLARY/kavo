@@ -77,7 +77,7 @@ function AnimatedPriceNum({ ugx, style, symStyle, weight }) {
   const num = disp.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   return (
     <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontWeight: weight, ...style }}>
-      <span style={{ fontSize: '0.62em', opacity: 0.72, marginRight: '0.28em', fontWeight: 600, ...symStyle }}>{SYM[code]}</span>
+      <span style={{ fontSize: 'max(0.62em, 11px)', opacity: 0.72, marginRight: '0.28em', fontWeight: 600, ...symStyle }}>{SYM[code]}</span>
       {num}
     </span>
   );
@@ -221,7 +221,7 @@ function loadProducts() {
             .map((l) => l.split(':').slice(1).join(':').trim()).filter(Boolean).slice(0, 3).join(' · ');
           const n = Number(p.stock);
           // v32: imported goods with no local stock are ordered in for the client, not "out of stock".
-          const stock = isNaN(n) ? (p.stock || 'In stock') : (n > 5 ? 'In stock' : n > 0 ? 'Low stock' : (p.imported ? 'Available on order' : 'Out of stock'));
+          const stock = isNaN(n) ? (p.stock || 'In stock') : (n > 5 ? 'In stock' : n > 0 ? 'Only ' + n + ' left' : (p.imported ? 'Available on order' : 'Out of stock'));
           return {
             ...p, ugx, was: ugx == null ? null : was, priceOnRequest: ugx == null, cat: ((p.cat || p.category) === 'Automation' ? 'Tech' : (p.cat || p.category)), icon: p.icon || 'box',
             brand: p.brand || '', rating: p.rating || 4.5, reviews: p.reviews || 0,
