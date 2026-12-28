@@ -44,7 +44,7 @@
           <div style={{ fontSize: 14, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '5px 0 8px', minHeight: 37 }}>{p.name}</div>
           {p.reviews > 0 ? <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
             <Stars value={p.rating} size={13} /><span style={{ fontSize: 12, color: T.sub, fontWeight: 600 }}>{p.rating} ({p.reviews})</span>
-          </div> : <div style={{ fontSize: 12, color: T.sub, fontWeight: 700, marginBottom: 10 }}>{p.sku}</div>}
+          </div> : <div style={{ fontSize: 12, color: T.sub, fontWeight: 700, marginBottom: 10 }}><span className="kg-sku">{p.sku}</span></div>}
           <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
             <div>
               <AnimatedPrice ugx={p.ugx} style={{ fontSize: 18, fontWeight: 800, color: T.ink }} />
@@ -181,7 +181,7 @@
         padding: '8px 10px', borderRadius: 9, minWidth: 46, position: 'relative', boxShadow: 'inset 0 -1px 0 rgba(255,255,255,.12)' }}>
         <div style={{ position: 'absolute', left: 0, right: 0, top: '50%', height: 1, background: 'rgba(255,255,255,.12)' }} />
         {String(v).padStart(2, '0')}</div>
-      <div style={{ fontSize: 10, fontWeight: 700, color: T.sub, marginTop: 5, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
+      <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 5, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
     </div>;
   }
 
@@ -279,7 +279,7 @@
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
                         <div style={{ fontSize: 13.5, fontWeight: 600, color: T.ink, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 1 }}>{p.sku}</div>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 1 }}><span className="kg-sku">{p.sku}</span></div>
                       </div>
                       <AnimatedPrice ugx={p.ugx} style={{ fontSize: 14.5, fontWeight: 800, color: T.ink }} />
                     </div>
@@ -336,19 +336,19 @@
               <div style={{ position: 'absolute', inset: -40, backgroundImage: m.poster ? `url(${m.poster})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center', filter: 'blur(28px) brightness(.55)' }} />
               <video src={m.src} muted autoPlay loop playsInline tabIndex={-1}
                 style={{ position: 'absolute', inset: -40, width: 'calc(100% + 80px)', height: 'calc(100% + 80px)', objectFit: 'cover', filter: 'blur(28px) brightness(.55)' }} />
-              <video ref={(el) => { vids.current[m.id || i] = el; }} src={m.src} muted autoPlay loop playsInline
+              <video className="ka-hero-fg" ref={(el) => { vids.current[m.id || i] = el; }} src={m.src} muted autoPlay loop playsInline
                 style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }} />
             </div>
           ) : (
             <div key={m.id || i} aria-hidden="true" style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#0B1A33', opacity: i === idx % media.length ? 1 : 0, transition: 'opacity .9s ease-in-out', zIndex: 0 }}>
               <div style={{ position: 'absolute', inset: -40, backgroundImage: `url(${m.src})`, backgroundSize: 'cover', backgroundPosition: 'center', filter: 'blur(28px) brightness(.55)' }} />
-              <div style={{ position: 'absolute', inset: 0, backgroundImage: `url(${m.src})`, backgroundSize: 'contain', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' }} />
+              <div className="ka-hero-fg ka-hero-fgimg" style={{ position: 'absolute', inset: 0, backgroundImage: `url(${m.src})`, backgroundSize: 'contain', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' }} />
             </div>
           )
         ))}
         <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,.4)', opacity: onVideoSlide ? 0 : 1, transition: 'opacity 1.2s ease', zIndex: 1 }} />
         {/* Cinematic treatment while a video plays: vignette + letterbox bars */}
-        <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 50%, rgba(0,0,0,0) 45%, rgba(0,0,0,.55) 100%)', opacity: onVideoSlide ? 1 : 0, transition: 'opacity 1.2s ease', zIndex: 1, pointerEvents: 'none' }} />
+        <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 50%, rgba(0,0,0,0) 40%, rgba(0,0,0,.06) 52%, rgba(0,0,0,.18) 64%, rgba(0,0,0,.34) 78%, rgba(0,0,0,.48) 90%, rgba(0,0,0,.55) 100%)', opacity: onVideoSlide ? 1 : 0, transition: 'opacity 1.2s ease', zIndex: 1, pointerEvents: 'none' }} />
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '11%', background: '#000', transform: 'translateY(-101%)', transition: 'transform 1s cubic-bezier(.65,0,.35,1)', zIndex: 3, pointerEvents: 'none' }} />
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '11%', background: '#000', transform: 'translateY(101%)', transition: 'transform 1s cubic-bezier(.65,0,.35,1)', zIndex: 3, pointerEvents: 'none' }} />
       </React.Fragment>
@@ -428,7 +428,7 @@
         <div style={{ position: 'relative', height: 168, background: `radial-gradient(90% 120% at 50% 40%, ${a}, ${b})`, borderBottom: `1px solid ${T.line}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div aria-hidden="true" style={{ position: 'absolute', left: '26%', right: '26%', bottom: 14, height: 12, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(11,26,51,.22), rgba(11,26,51,0))' }} />
           <img src={it.image} alt={it.name} style={{ position: 'relative', width: '78%', height: '82%', objectFit: 'contain', mixBlendMode: 'multiply' }} />
-          <span style={{ position: 'absolute', top: 10, left: 10, background: T.ink, color: '#fff', fontSize: 10.5, fontWeight: 800, letterSpacing: 1.2, padding: '5px 10px', borderRadius: 999 }}>COMING SOON</span>
+          <span style={{ position: 'absolute', top: 10, left: 10, background: T.ink, color: '#fff', fontSize: 11.5, fontWeight: 800, letterSpacing: 1.2, padding: '5px 10px', borderRadius: 999 }}>COMING SOON</span>
         </div>
         <div style={{ padding: '13px 14px 15px', display: 'flex', flexDirection: 'column', flex: 1 }}>
           {it.label && <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.4, textTransform: 'uppercase' }}>{it.label}</div>}
@@ -529,7 +529,7 @@
                 <Icon name="box" size={22} color={T.sub} /><div className="ka-action-label" style={{ textAlign: 'left' }}><div style={{ fontSize: 11, color: T.sub }}>Orders</div><div style={{ fontSize: 13.5, fontWeight: 700 }}>Track Order</div></div></button>
               <button className="ka-action ka-action-msgs" aria-label={inqUnread ? `Messages, ${inqUnread} new` : 'Messages'} title={inqUnread ? `${inqUnread} new repl${inqUnread === 1 ? 'y' : 'ies'} from KAVO` : 'Messages from KAVO'} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', color: T.ink, fontFamily: F }} onClick={() => ModalStore.open('myInquiries')}>
                 <div style={{ position: 'relative' }}><Icon name="chat" size={23} color={inqUnread ? T.blue : T.sub} />
-                  {inqUnread > 0 && <span aria-hidden="true" className="ka-msg-badge" style={{ position: 'absolute', left: 11, top: -9, minWidth: 18, height: 18, borderRadius: 999, background: '#E5484D', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', boxShadow: '0 0 0 2px #fff' }}>{inqUnread > 9 ? '9+' : inqUnread}</span>}
+                  {inqUnread > 0 && <span aria-hidden="true" className="ka-msg-badge" style={{ position: 'absolute', left: 11, top: -9, minWidth: 18, height: 18, borderRadius: 999, background: '#E5484D', color: '#fff', fontSize: 11.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', boxShadow: '0 0 0 2px #fff' }}>{inqUnread > 9 ? '9+' : inqUnread}</span>}
                 </div><div className="ka-action-label" style={{ textAlign: 'left' }}><div style={{ fontSize: 11, color: T.sub }}>Inquiries</div><div style={{ fontSize: 13.5, fontWeight: 700 }}>Messages</div></div></button>
               <button className="ka-action" aria-label={loggedIn ? 'Account' : 'Sign in'} title={loggedIn ? 'Account' : 'Sign in'} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', color: T.ink, fontFamily: F }} onClick={() => ModalStore.open('login')}>
                 {loggedIn && auth.get().photoURL
