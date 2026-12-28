@@ -7,15 +7,20 @@
 <meta name="description" content="KAVO Grid — electrical supplies catalogue, quotes and order tracking. Browse products, request a quotation and track your order online." />
 <link rel="canonical" href="https://kavogrid.org/" />
 <meta property="og:site_name" content="KAVO Grid" />
-<meta property="og:title" content="KAVO Grid" />
-<meta property="og:description" content="Electrical supplies catalogue, quotes and order tracking." />
+<meta property="og:title" content="KAVO Grid — Electrical &amp; industrial supplies in Kampala" />
+<meta property="og:description" content="Breakers, contactors, cables, lighting and solar. Genuine brands, written quotes, pay at our store, on delivery or in advance." />
 <meta property="og:url" content="https://kavogrid.org/" />
 <meta property="og:type" content="website" />
-<meta property="og:image" content="https://kavogrid.org/images/brand/og-image.png" />
+<meta property="og:locale" content="en_UG" />
+<meta property="og:image" content="https://kavogrid.org/og-image-v56.jpg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="og:image:alt" content="KAVO Grid — electrical and industrial supplies, Kampala" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="https://kavogrid.org/images/brand/og-image.png" />
+<meta name="twitter:title" content="KAVO Grid — Electrical &amp; industrial supplies in Kampala" />
+<meta name="twitter:description" content="Breakers, contactors, cables, lighting and solar. Genuine brands, written quotes, pay at our store, on delivery or in advance." />
+<meta name="twitter:image" content="https://kavogrid.org/og-image-v56.jpg" />
 <meta name="theme-color" content="#0B1A33" />
 <link rel="icon" href="/images/brand/app-icon-192.png" />
 <link rel="apple-touch-icon" href="/images/brand/app-icon-192.png" />
@@ -221,7 +226,7 @@ body.pps-inline-open .ka-home-body{display:none}
     #root [style*="grid-template-columns: 420px 1fr"] { grid-template-columns: 1fr !important; }
     #root [style*="height: 360px"] { height: 240px !important; }
     #root [style*="padding: 48px 20px"] { padding: 14px 8px !important; }
-    #root [style*="100vh - 96px"] { max-height: calc(100vh - 28px) !important; }
+    #root [style*="100vh - 96px"] { max-height: calc(100vh - 28px) !important; max-height: calc(100svh - 28px) !important; }
     #root [style*="minmax(196px, 1fr)"] { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; }
     #root table { display: block; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   }
@@ -235,7 +240,7 @@ body.pps-inline-open .ka-home-body{display:none}
     #root .ka-brands { grid-template-columns: repeat(2, 1fr) !important; }
     #root .ka-footer-grid { grid-template-columns: 1fr !important; gap: 22px !important; }
     #root [style*="padding: 48px 20px"] { padding: 8px 6px !important; }
-    #root [style*="100vh - 96px"] { max-height: calc(100vh - 16px) !important; }
+    #root [style*="100vh - 96px"] { max-height: calc(100vh - 16px) !important; max-height: calc(100svh - 16px) !important; }
   }
   @media (max-width: 400px) {
     /* Track Order stays in the category drawer; header keeps account + cart */
@@ -338,6 +343,24 @@ body.pps-inline-open .ka-home-body{display:none}
     }
   })();
 </script>
+<style id="kg-polish-v56">
+  /* v56 design polish (17-point check) */
+  #root a:focus-visible, #root button:focus-visible, #root [role="button"]:focus-visible, #root summary:focus-visible { outline: 3px solid #FFB020 !important; outline-offset: 2px; }
+  #root input:focus-visible, #root textarea:focus-visible, #root select:focus-visible { outline: 2px solid #1F5BFF !important; outline-offset: 1px; }
+  ::selection { background: #FFD27A; color: #0B1A33; }
+  .kg-sku { font-variant-numeric: slashed-zero tabular-nums; font-feature-settings: "zero" 1, "tnum" 1; }
+  @supports (height: 100svh) {
+    #page { min-height: 100svh !important; }
+    #kg-shell { min-height: 100svh !important; }
+  }
+  @media (max-width: 640px) {
+    #root video.ka-hero-fg { object-fit: cover !important; object-position: 60% center; }
+    #root .ka-hero-fgimg { background-size: cover !important; background-position: 70% center !important; }
+  }
+  @media (max-width: 400px) {
+    #root .ka-hero-ctas button, #root .kg-cp-btn { white-space: nowrap; }
+  }
+</style>
 <body>
 <div id="page"><div id="root">
   <div id="kg-shell" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#5A6B85">

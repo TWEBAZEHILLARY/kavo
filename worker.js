@@ -566,6 +566,54 @@ async function handleAuth(path, request, env) {
   return json({ code: 'not_found' }, 404);
 }
 
+
+// v56: product links (kavogrid.org/?p=SKU) get their own WhatsApp / Facebook
+// preview card. Link previews do not run the site's JavaScript, so the share
+// tags are written into the page here, from the live catalogue.
+async function productShareCard(res, pq, url, env) {
+  const row = await env.DB.prepare('SELECT json FROM sync WHERE key = ?').bind('pps_products').first();
+  let list = []; try { list = JSON.parse(row ? row.json : '[]'); } catch (e) {}
+  if (!Array.isArray(list)) return res;
+  const want = String(pq).toLowerCase().replace(/\s+/g, '');
+  const p = list.find((x) => x && String(x.id) === pq) || list.find((x) => x && String(x.sku || '').toLowerCase().replace(/\s+/g, '') === want);
+  if (!p || p.hidden === true) return res;
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const price = Number(p.salePrice || p.regularPrice) || 0;
+  const priceTxt = price > 0 ? 'USh ' + Math.round(price).toLocaleString('en-US') : 'Price on request';
+  const name = clean(p.name);
+  const brand = clean(p.brand);
+  const title = name + ' | KAVO Grid Uganda';
+  const body = clean(p.description || p.spec || '');
+  const desc = (priceTxt + ' · ' + (body || (brand ? brand + ' · ' : '') + 'Electrical & industrial supplies, Kampala')).slice(0, 190);
+  let img = String(p.image || '');
+  if (img.startsWith('/')) img = url.origin + img;
+  else if (!/^https:\/\//.test(img) || /tronic/i.test(img)) img = url.origin + '/og-image-v56.jpg';
+  const link = url.origin + '/?p=' + encodeURIComponent(String(p.sku || p.id));
+  const isProductImg = !img.endsWith('/og-image-v56.jpg');
+  const set = (v) => ({ element(el) { el.setAttribute('content', v); } });
+  const drop = { element(el) { el.remove(); } };
+  const out = new HTMLRewriter()
+    .on('title', { element(el) { el.setInnerContent(title); } })
+    .on('meta[name="description"]', set(desc))
+    .on('meta[property="og:title"]', set(title))
+    .on('meta[property="og:description"]', set(desc))
+    .on('meta[property="og:url"]', set(link))
+    .on('meta[property="og:type"]', set('product'))
+    .on('meta[property="og:image"]', set(img))
+    .on('meta[property="og:image:alt"]', set(name))
+    .on('meta[property="og:image:width"]', isProductImg ? drop : set('1200'))
+    .on('meta[property="og:image:height"]', isProductImg ? drop : set('630'))
+    .on('meta[property="og:image:type"]', isProductImg ? drop : set('image/jpeg'))
+    .on('meta[name="twitter:card"]', set(isProductImg ? 'summary' : 'summary_large_image'))
+    .on('meta[name="twitter:title"]', set(title))
+    .on('meta[name="twitter:description"]', set(desc))
+    .on('meta[name="twitter:image"]', set(img))
+    .on('link[rel="canonical"]', { element(el) { el.setAttribute('href', link); } })
+    .transform(res);
+  const h = new Headers(out.headers); h.set('cache-control', 'no-store');
+  return new Response(out.body, { status: out.status, headers: h });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -579,11 +627,17 @@ export default {
       if (request.method !== 'GET' && request.method !== 'HEAD') init.body = request.body;
       return fetch(target, init);
     }
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith('/api/')) {
+      const res = await env.ASSETS.fetch(request);
+      const pq = url.searchParams.get('p');
+      if (!pq || request.method !== 'GET' || !env.DB || (url.pathname !== '/' && url.pathname !== '/index.html')) return res;
+      if (!res.ok || !(res.headers.get('content-type') || '').includes('text/html')) return res;
+      try { return await productShareCard(res, pq, url, env); } catch (e) { return env.ASSETS.fetch(request); }
+    }
 
     if (url.pathname === '/api/health') {
       const acc = await accessOf(request, env).catch(() => ({ admin: isAdmin(request, env) }));
-      const out = { ok: true, version: 'v53', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
+      const out = { ok: true, version: 'v56', db: !!env.DB, locked: !!env.ADMIN_TOKEN, admin: !!acc.admin, role: acc.role || null, now: Date.now() };
       if (env.DB) {
         try {
           await ensureTable(env.DB);
