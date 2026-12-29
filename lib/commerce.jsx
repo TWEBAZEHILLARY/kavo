@@ -235,17 +235,20 @@
     let cur = null; let data = null; let stack = []; let baseY = 0; const subs = new Set();
     const emit = () => subs.forEach((f) => f(cur));
     const restore = () => requestAnimationFrame(() => window.scrollTo(0, baseY));
+    // v57: product page opens and closes with a short crossfade where the browser supports it.
+    const vt = (involved, f) => { try { if (involved && document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) { document.startViewTransition(() => ReactDOM.flushSync(f)); return; } } catch (e) {} f(); };
     return {
       open: (k, d = null) => {
         if (cur == null) { baseY = window.scrollY; stack = []; }
         else if (cur !== 'checkout') stack.push({ k: cur, d: data, y: window.scrollY });
-        cur = k; data = d; emit();
+        const inv = k === 'productDetails' || cur === 'productDetails'; cur = k; data = d; vt(inv, emit);
       },
-      close: () => { const was = cur; cur = null; data = null; stack = []; emit(); if (was) restore(); },
+      close: () => { const was = cur; cur = null; data = null; stack = []; vt(was === 'productDetails', emit); if (was) restore(); },
       back: () => {
         const prev = stack.pop();
-        if (!prev) { cur = null; data = null; emit(); restore(); return; }
-        cur = prev.k; data = prev.d; emit(); requestAnimationFrame(() => window.scrollTo(0, prev.y));
+        const was = cur;
+        if (!prev) { cur = null; data = null; vt(was === 'productDetails', emit); restore(); return; }
+        cur = prev.k; data = prev.d; vt(was === 'productDetails' || prev.k === 'productDetails', emit); requestAnimationFrame(() => window.scrollTo(0, prev.y));
       },
       get: () => cur, getData: () => data,
       sub: (f) => { subs.add(f); return () => subs.delete(f); },
@@ -372,13 +375,13 @@
   function AddBtnCart({ p, full }) {
     const cart = useCart();
     const inCart = cart.has(p.id);
-    const onClick = (e) => { e.stopPropagation(); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); };
+    const onClick = (e) => { e.stopPropagation(); window.KG_pulse && window.KG_pulse(e.currentTarget); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); };
     return (
       <button onClick={onClick}
         style={{ width: full ? '100%' : 'auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, border: 'none', cursor: 'pointer', fontFamily: F,
-          padding: '9px 14px', borderRadius: 10, fontSize: 13, fontWeight: 800, transition: 'background .15s',
+          padding: '9px 14px', minHeight: 40, borderRadius: 10, fontSize: 13, fontWeight: 800, transition: 'background .15s',
           background: inCart ? '#E5F4EC' : T.blue, color: inCart ? T.green : '#fff', boxShadow: inCart ? 'none' : '0 4px 12px rgba(20,87,230,.28)' }}>
-        <Icon name={inCart ? 'check' : 'plus'} size={16} color={inCart ? T.green : '#fff'} stroke={2.4} />
+        <span key={inCart ? 'in' : 'add'} className={inCart ? 'kg-swap' : undefined} style={{ display: 'inline-flex' }}><Icon name={inCart ? 'check' : 'plus'} size={16} color={inCart ? T.green : '#fff'} stroke={2.4} /></span>
         {inCart ? `In Cart · ${cart.qtyOf(p.id)}` : 'Add'}
       </button>
     );
@@ -1358,12 +1361,12 @@
   function AddToCartLg({ p }) {
     const cart = useCart();
     const inCart = cart.has(p.id);
-    const onClick = (e) => { e.stopPropagation(); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); };
+    const onClick = (e) => { e.stopPropagation(); window.KG_pulse && window.KG_pulse(e.currentTarget); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); };
     return (
       <button onClick={onClick} data-magnet=""
         style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, border: 'none', cursor: 'pointer', fontFamily: F,
           padding: '13px 18px', borderRadius: 12, fontSize: 15, fontWeight: 800, background: inCart ? '#E5F4EC' : T.blue, color: inCart ? T.green : '#fff', boxShadow: inCart ? 'none' : '0 6px 16px rgba(20,87,230,.3)' }}>
-        <Icon name={inCart ? 'check' : 'cart'} size={18} color={inCart ? T.green : '#fff'} stroke={inCart ? 2.4 : 2} />
+        <span key={inCart ? 'in' : 'add'} className={inCart ? 'kg-swap' : undefined} style={{ display: 'inline-flex' }}><Icon name={inCart ? 'check' : 'cart'} size={18} color={inCart ? T.green : '#fff'} stroke={inCart ? 2.4 : 2} /></span>
         {inCart ? `In Cart · ${cart.qtyOf(p.id)}` : 'Add to Cart'}
       </button>
     );

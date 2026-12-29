@@ -93,7 +93,7 @@ function CurrencySwitch({ theme, size = 'md' }) {
       {['UGX', 'USD', 'EUR'].map((c) => {
         const on = c === code;
         return (
-          <button key={c} onClick={() => set(c)}
+          <button key={c} className="kg-cur-btn" onClick={() => set(c)}
             style={{ border: 'none', cursor: 'pointer', padding: pad, borderRadius: 999, fontSize: fs,
               fontWeight: 700, letterSpacing: 0.2, lineHeight: 1, fontFamily: 'inherit',
               background: on ? theme.active : 'transparent', color: on ? theme.activeText : theme.idleText,
