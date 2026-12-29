@@ -99,11 +99,11 @@
     React.useLayoutEffect(() => { if (!busy && m.ref.current) wRef.current = m.ref.current.offsetWidth; });
     return (
       <button ref={m.ref} type={type || 'button'} onClick={busy ? undefined : onClick} onMouseMove={m.move} onMouseLeave={m.leave}
-        className="adm-btn" aria-busy={busy || undefined}
+        className={'adm-btn' + (busy && progress >= 1 ? ' adm-done' : '')} aria-busy={busy || undefined}
         style={{ ...btnBase, ...v, padding: pad, fontSize: fs, position: 'relative', overflow: 'hidden', transition: `transform .25s ${SPRING}, background .15s, box-shadow .15s, opacity .15s`,
           ...(busy ? { width: wRef.current || undefined, background: variant === 'primary' ? '#DCE6FB' : T.surface, color: variant === 'primary' ? T.blueDk : T.ink, boxShadow: 'none', cursor: 'default' } : null), ...style }}>
         <span ref={m.lab} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 8, transition: `transform .25s ${SPRING}` }}>
-          {busy ? <React.Fragment>{progress >= 1 ? <Icon name="check" size={17} color="currentColor" stroke={2.6} /> : <span className="adm-spin" />}{progress >= 1 ? 'Done' : `Saving ${Math.round(progress * 100)}%`}</React.Fragment>
+          {busy ? <React.Fragment>{progress >= 1 ? <span key="done" className="adm-swap" style={{ display: 'inline-flex' }}><Icon name="check" size={17} color="currentColor" stroke={2.6} /></span> : <span className="adm-spin" />}{progress >= 1 ? 'Done' : `Saving ${Math.round(progress * 100)}%`}</React.Fragment>
             : <React.Fragment>{icon && <Icon name={icon} size={size === 'sm' ? 15 : 17} color={v.color} stroke={2.3} />}{children}</React.Fragment>}
         </span>
         {busy && <span aria-hidden="true" style={{ position: 'absolute', inset: 0, background: variant === 'primary' ? T.blue : T.ink, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, clipPath: `inset(0 ${100 - Math.min(1, progress) * 100}% 0 0)`, transition: 'clip-path .25s ease' }}>{progress >= 1 ? <Icon name="check" size={17} color="currentColor" stroke={2.6} /> : <span className="adm-spin" />}{progress >= 1 ? 'Done' : `Saving ${Math.round(progress * 100)}%`}</span>}
@@ -204,7 +204,7 @@
   function IconBtn({ icon, onClick, title, tone = 'ink', size = 16 }) {
     const col = { ink: T.sub, danger: T.red, blue: T.blue }[tone];
     return (
-      <button onClick={onClick} title={title} style={{ ...btnBase, width: 34, height: 34, padding: 0, background: '#fff', border: `1px solid ${T.line}`, color: col }}>
+      <button onClick={onClick} title={title} aria-label={title} className="adm-iconbtn" style={{ ...btnBase, width: 36, height: 36, padding: 0, background: '#fff', border: `1px solid ${T.line}`, color: col }}>
         <Icon name={icon} size={size} color={col} stroke={2.1} />
       </button>
     );
@@ -426,8 +426,33 @@
       + '.adm-skel{background:linear-gradient(90deg,#EDF1F7 25%,#F9FBFE 37%,#EDF1F7 63%);background-size:400% 100%;animation:aShim 1.4s ease infinite}'
       + '.adm-spin{width:14px;height:14px;border-radius:50%;border:2.4px solid currentColor;border-right-color:transparent;animation:aSpin .7s linear infinite;display:inline-block}'
       + '.adm-btn:active{transform:scale(.97)!important}.adm-menu{animation:aMenu .2s cubic-bezier(.34,1.56,.64,1)}'
-      + '@media (prefers-reduced-motion: reduce){.adm-skel,.adm-spin,.adm-menu{animation:none}.adm-btn:active{transform:none!important}}';
+      + '@keyframes aPulse{0%{box-shadow:0 0 0 0 rgba(31,170,89,.45)}35%{transform:scale(1.04)}100%{transform:none;box-shadow:0 0 0 12px rgba(31,170,89,0)}}.adm-done{animation:aPulse .45s cubic-bezier(.34,1.56,.64,1)}'
+      + '@keyframes aSwap{from{opacity:0;transform:scale(.6);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}.adm-swap{animation:aSwap .22s ease-out}'
+      + '@media (pointer: coarse){.adm-iconbtn{width:44px!important;height:44px!important}}'
+      + '@media (prefers-reduced-motion: reduce){.adm-skel,.adm-spin,.adm-menu,.adm-done,.adm-swap{animation:none}.adm-btn:active{transform:none!important}}';
     document.head.appendChild(s);
+  }
+
+  // v57 "pulse to confirm": when an action reports success (green toast), the
+  // button that started it pulses once, so the eye lands where the user acted.
+  if (!window.__admPulseHook) {
+    window.__admPulseHook = true;
+    let last = null, at = 0;
+    document.addEventListener('pointerdown', (e) => { const b = e.target && e.target.closest && e.target.closest('button'); if (b) { last = b; at = Date.now(); } }, true);
+    const hook = () => {
+      const TS = window.ToastStore; if (!TS || TS.__pulse) return;
+      const orig = TS.push;
+      TS.push = (msg, opts = {}) => {
+        try {
+          if ((opts.tone || 'ok') === 'ok' && last && Date.now() - at < 2500 && document.contains(last) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const b = last; b.classList.remove('adm-done'); void b.offsetWidth; b.classList.add('adm-done'); setTimeout(() => b.classList.remove('adm-done'), 520);
+          }
+        } catch (e) {}
+        return orig(msg, opts);
+      };
+      TS.__pulse = true;
+    };
+    hook(); setTimeout(hook, 0); window.addEventListener('load', hook);
   }
 
 
