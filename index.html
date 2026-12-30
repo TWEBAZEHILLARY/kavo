@@ -345,7 +345,7 @@ body.pps-inline-open .ka-home-body{display:none}
 </script>
 <style id="kg-polish-v56">
   /* v56 design polish (17-point check) */
-  #root a:focus-visible, #root button:focus-visible, #root [role="button"]:focus-visible, #root summary:focus-visible { outline: 3px solid #FFB020 !important; outline-offset: 2px; }
+  #root a:focus-visible, #root button:focus-visible, #root [role="button"]:focus-visible, #root summary:focus-visible, #root [role="link"]:focus-visible { outline: 3px solid #FFB020 !important; outline-offset: 2px; }
   #root input:focus-visible, #root textarea:focus-visible, #root select:focus-visible { outline: 2px solid #1F5BFF !important; outline-offset: 1px; }
   ::selection { background: #FFD27A; color: #0B1A33; }
   .kg-sku { font-variant-numeric: slashed-zero tabular-nums; font-feature-settings: "zero" 1, "tnum" 1; }
@@ -369,6 +369,12 @@ body.pps-inline-open .ka-home-body{display:none}
   /* 3 crossfade icons with blur + scale */
   @keyframes kgSwap { from { opacity: 0; transform: scale(.6); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
   .kg-swap { animation: kgSwap .22s ease-out; }
+  /* soft shake when a form is sent with something missing */
+  @keyframes kgShake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+  .kg-shake { animation: kgShake .4s ease-in-out; }
+  /* text links draw their underline on hover */
+  #root .kg-link { text-decoration: none; background-image: linear-gradient(currentColor, currentColor); background-size: 0% 1.5px; background-position: 0 100%; background-repeat: no-repeat; transition: background-size .25s ease; }
+  #root .kg-link:hover, #root .kg-link:focus-visible { background-size: 100% 1.5px; }
   /* 2 product page opens with a short crossfade (supported browsers) */
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; }
   /* 8 Fitts's law: bigger touch targets on phones */
@@ -378,10 +384,11 @@ body.pps-inline-open .ka-home-body{display:none}
     #root button[aria-label^="Go to slide"] { padding: 10px 4px !important; background-clip: content-box !important; box-sizing: content-box; }
     #root .kg-cur-btn { min-height: 32px; padding-top: 5px !important; padding-bottom: 5px !important; }
   }
-  @media (prefers-reduced-motion: reduce) { .kg-pulse, .kg-swap { animation: none !important; } ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .kg-pulse, .kg-swap, .kg-shake { animation: none !important; } ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; } }
 </style>
 <script>
   // v57: one-shot "pulse to confirm" for any button (used by add-to-cart).
+  window.KG_shake = function (el) { try { if (!el) return; el.classList.remove('kg-shake'); void el.offsetWidth; el.classList.add('kg-shake'); setTimeout(function () { el.classList.remove('kg-shake'); }, 450); } catch (e) {} };
   window.KG_pulse = function (el) { try { if (!el) return; el.classList.remove('kg-pulse'); void el.offsetWidth; el.classList.add('kg-pulse'); setTimeout(function () { el.classList.remove('kg-pulse'); }, 500); } catch (e) {} };
 </script>
 <body>
