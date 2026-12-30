@@ -391,6 +391,73 @@ body.pps-inline-open .ka-home-body{display:none}
   window.KG_shake = function (el) { try { if (!el) return; el.classList.remove('kg-shake'); void el.offsetWidth; el.classList.add('kg-shake'); setTimeout(function () { el.classList.remove('kg-shake'); }, 450); } catch (e) {} };
   window.KG_pulse = function (el) { try { if (!el) return; el.classList.remove('kg-pulse'); void el.offsetWidth; el.classList.add('kg-pulse'); setTimeout(function () { el.classList.remove('kg-pulse'); }, 500); } catch (e) {} };
 </script>
+<style id="kg-craft-v61">
+  /* v61 craft pass (4 videos: 40 tips audited) */
+  /* Shrinking header: the header stays with you and gets slimmer as you scroll */
+  #root .ka-header { position: sticky; top: 0; z-index: 60; transition: box-shadow .2s ease; }
+  #root .ka-header-row { transition: height .22s ease; }
+  #root .ka-logo { transition: transform .22s ease; transform-origin: left center; }
+  #root .ka-nav { transition: height .22s ease, opacity .18s ease; }
+  body.kg-scrolled #root .ka-header { box-shadow: 0 4px 12px rgba(11,26,51,.08); }
+  @media (min-width: 901px) {
+    body.kg-scrolled #root .ka-header-row { height: 62px !important; }
+    body.kg-scrolled #root .ka-logo { transform: scale(.86); }
+    body.kg-scrolled #root .ka-nav { height: 0 !important; opacity: 0; overflow: hidden; pointer-events: none; }
+  }
+  @media (max-width: 900px) {
+    /* phones: the header slides away while you scroll down and comes back the moment you scroll up */
+    #root .ka-header { transition: transform .22s ease, box-shadow .2s ease; }
+    body.kg-hdr-hide #root .ka-header { transform: translateY(-100%); box-shadow: none; }
+  }
+  body.pps-inline-open #root .ka-header { position: relative; transform: none !important; }
+  /* Buttons respond the moment they are pressed (well under 400 ms) */
+  #root button:not(:disabled):not(.kg-press):active { scale: .97; }
+  :where(#root button:not([data-magnet]):not(.kg-press)) { transition-property: scale, background-color, border-color, color, opacity, box-shadow; transition-duration: .12s; }
+  /* Growing card: the tapped photo grows into the product page photo */
+  #root .kg-pd-main { view-transition-name: kg-pd; }
+  ::view-transition-group(kg-pd) { animation-duration: .34s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+  ::view-transition-old(kg-pd), ::view-transition-new(kg-pd) { height: 100%; width: 100%; object-fit: contain; }
+  /* Shelf titles wipe in once (a mask reveal, not a plain fade) */
+  html.kg-reveal-on #root .kg-reveal { clip-path: inset(0 100% 0 0); }
+  html.kg-reveal-on #root .kg-reveal.kg-in { clip-path: inset(0 0 0 0); transition: clip-path .6s cubic-bezier(.2,.8,.2,1); }
+  /* Checkout steps: hide the other step names on small phones, keep the numbers */
+  @media (max-width: 420px) { #root .kg-step-lbl { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    #root button:active { scale: none !important; }
+    html.kg-reveal-on #root .kg-reveal { clip-path: none !important; }
+    #root .ka-header-row, #root .ka-logo, #root .ka-nav { transition: none !important; }
+  }
+</style>
+<script>
+  (function () {
+    // remember which product card was tapped, so its photo can grow into the product page
+    document.addEventListener('pointerdown', function (e) { var c = e.target && e.target.closest && e.target.closest('[data-product-id]'); if (c) window.__kgLastCard = c; }, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var c = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-product-id]'); if (c) window.__kgLastCard = c; } }, true);
+    // slimmer header after scrolling past the hero
+    var on = false, tick = false, lastY = 0, hid = false;
+    window.addEventListener('scroll', function () {
+      if (tick) return; tick = true;
+      requestAnimationFrame(function () {
+        tick = false; var y = window.scrollY, s = y > 120;
+        if (s !== on) { on = s; document.body.classList.toggle('kg-scrolled', s); }
+        var h = y > 260 && y > lastY + 4 ? true : (y < lastY - 4 || y < 260) ? false : hid;
+        if (h !== hid) { hid = h; document.body.classList.toggle('kg-hdr-hide', h); }
+        lastY = y;
+      });
+    }, { passive: true });
+    // shelf titles reveal once as they come into view
+    var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!calm && 'IntersectionObserver' in window && 'MutationObserver' in window) {
+      document.documentElement.classList.add('kg-reveal-on');
+      var io = new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('kg-in'); io.unobserve(en.target); } }); }, { rootMargin: '0px 0px -8% 0px' });
+      var seen = new WeakSet();
+      var scan = function () { document.querySelectorAll('#root .kg-reveal:not(.kg-in)').forEach(function (el) { if (!seen.has(el)) { seen.add(el); io.observe(el); } }); };
+      new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+      // safety: never leave a title hidden
+      setTimeout(function () { document.querySelectorAll('#root .kg-reveal').forEach(function (el) { var r = el.getBoundingClientRect(); if (r.top < innerHeight) el.classList.add('kg-in'); }); }, 2500);
+    }
+  })();
+</script>
 <body>
 <div id="page"><div id="root">
   <div id="kg-shell" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#5A6B85">
@@ -409,7 +476,7 @@ body.pps-inline-open .ka-home-body{display:none}
   // · New products published while someone browses are shown the next time they
   //   come back to the tab, never in the middle of what they are doing.
   (function () {
-    var V = '52';
+    var V = '61';
     var APP = ['lib/shared.js', 'lib/brand.js', 'lib/motion.js', 'lib/commerce.js', 'lib/receipt.js', 'screens/home-a.js', 'screens/start.js', 'lib/cloud-sync.js'];
     window.PPS_SYNC_RELOAD_KEYS = ['pps_products', 'pps_currency_rates', 'pps_hero_media', 'pps_coming_soon'];
 
