@@ -1608,16 +1608,15 @@
   }
 
   // ── Books tab (all reports) ──────────────────────────────────────────────
-  function BooksTab({ openSrc, initial }) {
+  function BooksTab({ openSrc, initial, initialLedger }) {
     const books = useBooks();
-    const [sub, setSub] = React.useState(initial || 'tb');
-    const [ledger, setLedger] = React.useState(null);
+    const [sub, setSub] = React.useState(initialLedger ? 'ledgers' : (initial === 'daybook' ? 'ledgers' : initial) || 'tb');
+    const [ledger, setLedger] = React.useState(initialLedger || null);
     const openLedger = (id) => { setLedger(id); setSub('ledgers'); };
-    const SUBS = [['daybook', 'Day Book'], ['ledgers', 'Ledgers & cash/bank books'], ['tb', 'Trial Balance'], ['pl', 'Profit & Loss'], ['bs', 'Balance Sheet'], ['ageing', 'Receivables & payables'], ['recon', 'Bank reconciliation'], ['audit', 'Audit trail']];
+    const SUBS = [['ledgers', 'Ledgers, cash & bank books'], ['tb', 'Trial balance'], ['ageing', 'Receivables & payables'], ['recon', 'Bank reconciliation'], ['pl', 'Profit & loss (Tally view)'], ['bs', 'Balance sheet (Tally view)'], ['audit', 'Audit trail']];
     return (
       <div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>{SUBS.map(([k, l]) => <Chip key={k} on={sub === k} onClick={() => { setSub(k); if (k !== 'ledgers') setLedger(null); else setLedger(null); }}>{l}</Chip>)}</div>
-        {sub === 'daybook' && <DayBook books={books} openSrc={openSrc} openLedger={openLedger} />}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>{SUBS.map(([k, l]) => <Chip key={k} on={sub === k} onClick={() => { setSub(k); setLedger(null); }}>{l}</Chip>)}</div>
         {sub === 'ledgers' && (ledger ? <LedgerStatement books={books} id={ledger} back={() => setLedger(null)} openSrc={openSrc} /> : <LedgersView books={books} openLedger={openLedger} />)}
         {sub === 'tb' && <TrialBalance books={books} openLedger={openLedger} />}
         {sub === 'pl' && <ProfitLoss books={books} openLedger={openLedger} />}
@@ -1625,6 +1624,21 @@
         {sub === 'ageing' && <AgeingView books={books} openLedger={openLedger} />}
         {sub === 'recon' && <BankRecon books={books} />}
         {sub === 'audit' && <AuditTrail books={books} />}
+      </div>
+    );
+  }
+
+  // v59: everything you record, in one place.
+  function TransactionsTab({ month, setMonth, openNew, openEdit, openVoucher, openSrc, initial, onLedger }) {
+    const [sub, setSub] = React.useState(initial || 'entries');
+    const books = useBooks();
+    const SUBS = [['entries', 'Sales, purchases & expenses'], ['vouchers', 'Vouchers (payments, receipts, journals, payroll)'], ['daybook', 'Day book']];
+    return (
+      <div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>{SUBS.map(([k, l]) => <Chip key={k} on={sub === k} onClick={() => setSub(k)}>{l}</Chip>)}</div>
+        {sub === 'entries' && <EntriesTab month={month} setMonth={setMonth} openNew={openNew} openEdit={openEdit} />}
+        {sub === 'vouchers' && <VouchersTab open={openVoucher} />}
+        {sub === 'daybook' && <DayBook books={books} openSrc={openSrc} openLedger={onLedger} />}
       </div>
     );
   }
@@ -1644,32 +1658,481 @@
     );
   }
 
+  // ══════════ v59: FINANCIAL STATEMENTS (IFRS for SMEs layout) ══════════
+  // Built only from the books above (entries, vouchers, receipts, openings,
+  // counted stock). Read-only: nothing here changes any record.
+  const COMPANY = 'KAVO GRID (U) LIMITED';
+  const minIso = (a, b) => (a < b ? a : b);
+  const FIN_RX = /interest|loan charge|overdraft|finance cost/i;
+  const DIST_RX = /transport|fuel|delivery|advert|marketing|promotion|carriage|courier|freight out/i;
+  const TAX_RX = /income tax|corporation tax|company tax/i;
+  const DRAW_RX = /drawing|dividend/i;
+  const sumV = (a) => a.reduce((t, x) => t + x.v, 0);
+  const acc = (v) => (v == null ? '—' : Math.abs(v) < 0.5 ? '–' : v < 0 ? '(' + num(-v) + ')' : num(v));
+
+  // First financial year that has anything in the books.
+  function firstFy(books) {
+    const dates = books.postings.map((p) => p.date).filter(Boolean).sort();
+    const cands = [books.cfg.booksFrom, dates[0]].filter(Boolean).sort();
+    return fyOf(monthOf(cands[0] || todayISO()));
+  }
+
+  // Profit or loss for one financial year (to `upto` if the year is still running).
+  function plOf(books, fy, upto, estTax) {
+    const from = fyStart(fy), to = minIso(fyEnd(fy), upto);
+    if (to < from) return null;
+    const x = plFigures(books, from, to);
+    const notTax = (a) => a.filter((i) => !TAX_RX.test(i.l.name));
+    const taxLines = x.indExp.filter((i) => TAX_RX.test(i.l.name));
+    const fin = notTax(x.indExp).filter((i) => FIN_RX.test(i.l.name));
+    const dist = notTax(x.indExp).filter((i) => !FIN_RX.test(i.l.name) && DIST_RX.test(i.l.name));
+    const admin = notTax(x.indExp).filter((i) => !FIN_RX.test(i.l.name) && !DIST_RX.test(i.l.name));
+    const revLines = [...x.sales, ...x.dirInc].map((i) => ({ l: i.l, v: -i.v }));
+    const cosLines = [...x.purch, ...x.dirExp];
+    const otherLines = x.indInc.map((i) => ({ l: i.l, v: -i.v }));
+    const revenue = x.income, cogs = x.cogs, gp = x.gp, other = sumV(otherLines);
+    const distT = sumV(dist), adminT = sumV(admin), finT = sumV(fin);
+    const op = gp + other - distT - adminT, pbt = op - finT;
+    const taxBooked = sumV(taxLines);
+    const tax = taxBooked ? taxBooked : estTax ? Math.max(0, pbt) * 0.30 : 0;
+    return { fy, from, to, x, revLines, cosLines, otherLines, dist, admin, fin, taxLines, revenue, cogs, gp, other, distT, adminT, finT, op, pbt, taxBooked, taxEst: taxBooked ? 0 : tax, tax, profit: pbt - tax,
+      openingStock: x.openingStock, closingStock: x.closingStock };
+  }
+
+  // Statement of financial position at date d.
+  function sfpAt(books, d, taxCum) {
+    const bal = books.balancesAt(d); const L = Object.values(books.L); const B = (l) => bal[l.id] || 0;
+    const g = (k) => L.filter((l) => l.group === k);
+    const pos = (a) => a.reduce((t, l) => t + Math.max(0, B(l)), 0), neg = (a) => a.reduce((t, l) => t + Math.max(0, -B(l)), 0);
+    const fixedCost = g('fixed').filter((l) => l.id !== 'L_ACCDEP');
+    const ppeCost = fixedCost.reduce((t, l) => t + B(l), 0), accDep = -(bal.L_ACCDEP || 0);
+    const inventory = stockAt(books, d);
+    const tradeRec = pos(g('debtors')), custAdv = neg(g('debtors'));
+    const tradePay = neg(g('creditors')), suppAdv = pos(g('creditors'));
+    const curA = g('curAssets'), curL = g('curLiab');
+    const vatNet = (bal.L_VAT_OUT || 0) + (bal.L_VAT_IN || 0);
+    const duties = g('duties').filter((l) => !['L_VAT_OUT', 'L_VAT_IN', 'L_ITAX'].includes(l.id));
+    const money = L.filter((l) => l.group === 'cash' || l.group === 'bank');
+    const cash = pos(money), overdraft = neg(money);
+    const loans = g('loans'), loanLiab = neg(loans), loanAsset = pos(loans);
+    const capL = g('capital'), draws = capL.filter((l) => l.id === 'L_DRAW' || DRAW_RX.test(l.name)), capOnly = capL.filter((l) => !draws.includes(l));
+    const capital = -capOnly.reduce((t, l) => t + B(l), 0), drawings = draws.reduce((t, l) => t + B(l), 0);
+    const taxPay = taxCum - (bal.L_ITAX || 0);
+    const ie = L.filter((l) => ['I', 'E'].includes((GROUPS[l.group] || {}).side)).reduce((t, l) => t + B(l), 0);
+    const stockBal = g('stock').reduce((t, l) => t + B(l), 0);
+    const plAcc = -ie - stockBal + inventory;
+    const retained = plAcc - taxCum - drawings;
+    const known = new Set(['fixed', 'debtors', 'creditors', 'curAssets', 'curLiab', 'duties', 'cash', 'bank', 'loans', 'capital', 'stock']);
+    const others = L.filter((l) => !known.has(l.group) && ['A', 'L'].includes((GROUPS[l.group] || {}).side));
+    const otherRec = pos(curA) + suppAdv + Math.max(0, vatNet) + pos(duties) + Math.max(0, -taxPay) + loanAsset + pos(others) + neg(curL);
+    const otherPay = neg(curA) + pos(curL) + neg(others);
+    const statutory = Math.max(0, -vatNet) + neg(duties);
+    const tax = Math.max(0, taxPay);
+    const nca = ppeCost - accDep, ca = inventory + tradeRec + otherRec + cash;
+    const equity = capital + retained, ncl = loanLiab, cl = tradePay + custAdv + otherPay + statutory + tax + overdraft;
+    return { d, bal, ppeCost, accDep, ppe: nca, inventory, tradeRec, otherRec, cash, nca, ca, ta: nca + ca, capital, retained, drawings, equity, loanLiab, ncl, tradePay, custAdv, otherPay, statutory, tax, overdraft, cl, tel: equity + ncl + cl,
+      money, vatNet, duties, curA, curL, plAcc, taxCum };
+  }
+
+  // Estimated tax provisions for every year up to `d` (years where tax was booked use the booked figure, not an estimate).
+  function taxCumAt(books, d, estTax, fy0) {
+    if (!estTax) return 0; let t = 0;
+    for (let y = fy0; y <= fyOf(monthOf(d)); y++) { const p = plOf(books, y, d, true); if (p) t += p.taxEst; }
+    return t;
+  }
+
+  function buildPack(books, fy, estTax) {
+    const today = todayISO(), fy0 = Math.min(firstFy(books), fy);
+    const cur = plOf(books, fy, today, estTax), hasPrior = fy - 1 >= fy0, pri = hasPrior ? plOf(books, fy - 1, today, estTax) : null;
+    const endA = cur.to, endB = hasPrior ? fyEnd(fy - 1) : null, startA = addDays(cur.from, -1);
+    const sA = sfpAt(books, endA, taxCumAt(books, endA, estTax, fy0));
+    const sB = hasPrior ? sfpAt(books, endB, taxCumAt(books, endB, estTax, fy0)) : null;
+    const s0 = sfpAt(books, startA, taxCumAt(books, startA, estTax, fy0));
+    const v = (o, k) => (o ? o[k] : null);
+    const R = (label, a, b, o = {}) => ({ label, a, b, ...o });
+    const H = (label) => ({ label, kind: 'h' });
+    const partial = endA < fyEnd(fy);
+    const periodA = partial ? `${shortDate(cur.from)} – ${shortDate(endA)}` : fyLabel(fy);
+    const meta = { company: COMPANY, tin: books.cfg.tin || '', fy, periodA, colA: partial ? 'Year to ' + shortDate(endA) : fyLabel(fy), colB: hasPrior ? fyLabel(fy - 1) : 'Prior year', endA, endB, partial, estTax };
+
+    // Merge ledger lines of two periods into one row list (for notes).
+    const merge = (a, b) => { const m = {}; (a || []).forEach((i) => { m[i.l.id] = { l: i.l, a: i.v, b: 0 }; }); (b || []).forEach((i) => { m[i.l.id] = m[i.l.id] || { l: i.l, a: 0, b: 0 }; m[i.l.id].b = i.v; });
+      return Object.values(m).filter((x) => Math.abs(x.a) >= 1 || Math.abs(x.b) >= 1).sort((p, q) => Math.abs(q.a) - Math.abs(p.a)).map((x) => R(x.l.name, x.a, hasPrior ? x.b : null, { ledger: x.l.id, indent: true })); };
+
+    const pl = [
+      R('Revenue', cur.revenue, v(pri, 'revenue'), { note: 4, kind: 'row' }),
+      R('Cost of sales', -cur.cogs, pri ? -pri.cogs : null, { note: 5 }),
+      R('Gross profit', cur.gp, v(pri, 'gp'), { kind: 'sub' }),
+      R('Other income', cur.other, v(pri, 'other')),
+      R('Distribution costs', -cur.distT, pri ? -pri.distT : null, { note: 6 }),
+      R('Administrative expenses', -cur.adminT, pri ? -pri.adminT : null, { note: 6 }),
+      R('Operating profit', cur.op, v(pri, 'op'), { kind: 'sub' }),
+      R('Finance costs', -cur.finT, pri ? -pri.finT : null),
+      R('Profit before tax', cur.pbt, v(pri, 'pbt'), { kind: 'sub' }),
+      R(cur.taxBooked ? 'Income tax expense' : 'Income tax expense (estimate, 30%)', -cur.tax, pri ? -pri.tax : null, { note: 7 }),
+      R('Profit for the year', cur.profit, v(pri, 'profit'), { kind: 'grand' }),
+    ];
+
+    const bsRows = (a, b) => [
+      H('ASSETS'), H('Non-current assets'),
+      R('Property, plant and equipment', a.ppe, v(b, 'ppe'), { note: 8, indent: true }),
+      R('Total non-current assets', a.nca, v(b, 'nca'), { kind: 'sub' }),
+      H('Current assets'),
+      R('Inventories', a.inventory, v(b, 'inventory'), { note: 9, indent: true }),
+      R('Trade receivables', a.tradeRec, v(b, 'tradeRec'), { note: 10, indent: true }),
+      R('Other receivables and prepayments', a.otherRec, v(b, 'otherRec'), { note: 10, indent: true }),
+      R('Cash and cash equivalents', a.cash, v(b, 'cash'), { note: 11, indent: true }),
+      R('Total current assets', a.ca, v(b, 'ca'), { kind: 'sub' }),
+      R('TOTAL ASSETS', a.ta, v(b, 'ta'), { kind: 'grand' }),
+      H('EQUITY AND LIABILITIES'), H('Equity'),
+      R('Share capital / capital introduced', a.capital, v(b, 'capital'), { note: 13, indent: true }),
+      R('Retained earnings', a.retained, v(b, 'retained'), { indent: true }),
+      R('Total equity', a.equity, v(b, 'equity'), { kind: 'sub' }),
+      H('Non-current liabilities'),
+      R('Borrowings', a.loanLiab, v(b, 'loanLiab'), { indent: true }),
+      H('Current liabilities'),
+      R('Trade payables', a.tradePay, v(b, 'tradePay'), { note: 12, indent: true }),
+      R('Customer deposits (advances received)', a.custAdv, v(b, 'custAdv'), { indent: true }),
+      R('Other payables and accruals', a.otherPay, v(b, 'otherPay'), { note: 12, indent: true }),
+      R('VAT, PAYE, NSSF and WHT payable', a.statutory, v(b, 'statutory'), { note: 12, indent: true }),
+      R('Current income tax payable', a.tax, v(b, 'tax'), { note: 7, indent: true }),
+      R('Bank overdraft', a.overdraft, v(b, 'overdraft'), { indent: true }),
+      R('Total current liabilities', a.cl, v(b, 'cl'), { kind: 'sub' }),
+      R('TOTAL EQUITY AND LIABILITIES', a.tel, v(b, 'tel'), { kind: 'grand' }),
+    ];
+    const bs = bsRows(sA, sB);
+
+    // Cash flows (indirect method) for one period.
+    const cfOf = (p, sEnd, sStart) => {
+      if (!p) return null;
+      const L = Object.values(books.L), dB = (l) => (sEnd.bal[l.id] || 0) - (sStart.bal[l.id] || 0);
+      const dG = (pred) => L.filter(pred).reduce((t, l) => t + dB(l), 0);
+      const inG = (...gs) => (l) => gs.includes(l.group);
+      const dep = -((sEnd.bal.L_ACCDEP || 0) - (sStart.bal.L_ACCDEP || 0));
+      const inv = -(p.closingStock - p.openingStock) - dG(inG('stock'));
+      const rec = -dG(inG('debtors', 'curAssets'));
+      const pay = -dG(inG('creditors', 'curLiab'));
+      const stat = -dG((l) => l.group === 'duties' && l.id !== 'L_ITAX');
+      const taxPaid = -p.taxBooked - ((sEnd.bal.L_ITAX || 0) - (sStart.bal.L_ITAX || 0));
+      const known = new Set(['fixed', 'debtors', 'creditors', 'curAssets', 'curLiab', 'duties', 'cash', 'bank', 'loans', 'capital', 'stock']);
+      const otherOp = -dG((l) => !known.has(l.group) && ['A', 'L'].includes((GROUPS[l.group] || {}).side));
+      const ops = p.pbt + dep + inv + rec + pay + stat + otherOp + taxPaid;
+      const ppe = -dG((l) => l.group === 'fixed' && l.id !== 'L_ACCDEP');
+      const capL = L.filter((l) => l.group === 'capital'), isDraw = (l) => l.id === 'L_DRAW' || DRAW_RX.test(l.name);
+      const capIn = -capL.filter((l) => !isDraw(l)).reduce((t, l) => t + dB(l), 0), draw = -capL.filter(isDraw).reduce((t, l) => t + dB(l), 0);
+      const loans = -dG(inG('loans'));
+      const net = ops + ppe + capIn + draw + loans;
+      const cashMv = dG(inG('cash', 'bank'));
+      const open = (sStart.money || []).reduce((t, l) => t + (sStart.bal[l.id] || 0), 0);
+      return { pbt: p.pbt, dep, inv, rec, pay, stat, otherOp, taxPaid, ops, ppe, inv2: ppe, capIn, draw, loans, fin: capIn + draw + loans, net, cashMv, open, close: open + cashMv, diff: net - cashMv };
+    };
+    const sB0 = hasPrior ? sfpAt(books, addDays(fyStart(fy - 1), -1), taxCumAt(books, addDays(fyStart(fy - 1), -1), estTax, fy0)) : null;
+    const cA = cfOf(cur, sA, s0), cB = hasPrior ? cfOf(pri, sB, sB0) : null;
+    const cf = [
+      H('Cash flows from operating activities'),
+      R('Profit before tax', cA.pbt, v(cB, 'pbt'), { indent: true }),
+      R('Adjustment: depreciation', cA.dep, v(cB, 'dep'), { indent: true }),
+      R('(Increase) / decrease in inventories', cA.inv, v(cB, 'inv'), { indent: true }),
+      R('(Increase) / decrease in trade and other receivables', cA.rec, v(cB, 'rec'), { indent: true }),
+      R('Increase / (decrease) in trade and other payables', cA.pay, v(cB, 'pay'), { indent: true }),
+      R('Increase / (decrease) in VAT, PAYE, NSSF and WHT', cA.stat, v(cB, 'stat'), { indent: true }),
+      ...(Math.abs(cA.otherOp) >= 1 || (cB && Math.abs(cB.otherOp) >= 1) ? [R('Other movements', cA.otherOp, v(cB, 'otherOp'), { indent: true })] : []),
+      R('Income tax paid', cA.taxPaid, v(cB, 'taxPaid'), { indent: true }),
+      R('Net cash from operating activities', cA.ops, v(cB, 'ops'), { kind: 'sub' }),
+      H('Cash flows from investing activities'),
+      R('Purchase of property, plant and equipment (net)', cA.ppe, v(cB, 'ppe'), { indent: true }),
+      R('Net cash used in investing activities', cA.ppe, v(cB, 'ppe'), { kind: 'sub' }),
+      H('Cash flows from financing activities'),
+      R('Capital introduced', cA.capIn, v(cB, 'capIn'), { indent: true }),
+      R('Drawings / dividends paid', cA.draw, v(cB, 'draw'), { indent: true }),
+      R('Loans received / (repaid)', cA.loans, v(cB, 'loans'), { indent: true }),
+      R('Net cash from financing activities', cA.fin, v(cB, 'fin'), { kind: 'sub' }),
+      R('Net increase / (decrease) in cash', cA.net, v(cB, 'net'), { kind: 'sub' }),
+      R('Cash and cash equivalents at the start of the year', cA.open, v(cB, 'open'), { indent: true }),
+      R('Cash and cash equivalents at the end of the year', cA.open + cA.net, cB ? cB.open + cB.net : null, { kind: 'grand' }),
+    ];
+
+    // Changes in equity (current year).
+    const capStart = s0.capital, reStart = sA.retained - cur.profit + (sA.drawings - s0.drawings);
+    const capIn = sA.capital - s0.capital, drawP = -(sA.drawings - s0.drawings);
+    const soce = [
+      R('Balance at the start of the year', capStart, reStart, { c: capStart + reStart, kind: 'sub' }),
+      R('Profit for the year', null, cur.profit, { c: cur.profit }),
+      R('Capital introduced', capIn, null, { c: capIn }),
+      R('Drawings / dividends', null, drawP, { c: drawP }),
+      R('Balance at the end of the year', sA.capital, sA.retained, { c: sA.equity, kind: 'grand' }),
+    ];
+    const reGap = reStart - s0.retained;
+
+    // Notes.
+    const agingOf = (d) => { const bands = [0, 0, 0, 0]; Object.values(books.L).filter((l) => l.group === 'debtors').forEach((l) => billsOf(books, l.id, d).bills.forEach((b) => { if (b.amt <= 0) return; const days = Math.floor((new Date(d) - new Date(b.date || d)) / 864e5); bands[days <= 30 ? 0 : days <= 60 ? 1 : days <= 90 ? 2 : 3] += b.amt; })); return bands; };
+    const agA = agingOf(endA), agB = hasPrior ? agingOf(endB) : null;
+    const moneyRows = (() => { const ids = new Set([...sA.money.map((l) => l.id), ...(sB ? sB.money.map((l) => l.id) : [])]); return [...ids].map((id) => R(books.L[id].name, sA.bal[id] || 0, sB ? sB.bal[id] || 0 : null, { ledger: id, indent: true })).filter((r) => Math.abs(r.a) >= 1 || Math.abs(r.b || 0) >= 1); })();
+    const dutyRows = [R('VAT payable / (receivable), net', -sA.vatNet, sB ? -sB.vatNet : null, { indent: true }),
+      ...sA.duties.map((l) => R(l.name, -(sA.bal[l.id] || 0), sB ? -(sB.bal[l.id] || 0) : null, { ledger: l.id, indent: true })).filter((r) => Math.abs(r.a) >= 1 || Math.abs(r.b || 0) >= 1)];
+    const notes = [
+      { n: 1, title: 'Reporting entity', text: `${COMPANY} is a private limited company incorporated in Uganda${meta.tin ? ' (TIN ' + meta.tin + ')' : ''}. Its registered office is Plot 14, Industrial Area, Kampala. The company supplies electrical, industrial and solar equipment, builds control panels and carries out installation works.` },
+      { n: 2, title: 'Basis of preparation', text: `These financial statements are prepared under the IFRS for SMEs Accounting Standard as adopted by ICPAU, on the historical cost basis and the going-concern assumption. They are presented in Uganda shillings (UGX). The financial year runs from 1 July to 30 June.${partial ? ' The current column covers the year to date only.' : ''} They are management drafts prepared from the company's books and have not been audited.` },
+      { n: 3, title: 'Significant accounting policies', items: [
+        'Revenue: sales of goods are recognised when goods are delivered or collected; services when the work is done. Revenue is shown net of VAT, discounts and returns.',
+        'Inventories: measured at the lower of cost and estimated selling price less costs to sell, from the year-end stock count.',
+        'Property, plant and equipment: cost less accumulated depreciation.',
+        'Trade receivables: amounts invoiced less any allowance for amounts not expected to be collected.',
+        'Foreign currency: purchases in USD or EUR are recorded at the rate on the transaction date.',
+        meta.estTax ? 'Income tax: where tax has not been booked, current tax is estimated at 30% of profit before tax; the final figure follows the URA tax computation (capital allowances, disallowed expenses).' : 'Income tax: recognised as booked in the accounts.',
+      ] },
+      { n: 4, title: 'Revenue', rows: [...merge(cur.revLines, pri && pri.revLines), R('Total revenue', cur.revenue, v(pri, 'revenue'), { kind: 'sub' })] },
+      { n: 5, title: 'Cost of sales', rows: [R('Opening inventories', cur.openingStock, v(pri, 'openingStock'), { indent: true }), ...merge(cur.cosLines, pri && pri.cosLines), R('Less closing inventories', -cur.closingStock, pri ? -pri.closingStock : null, { indent: true }), R('Cost of sales', cur.cogs, v(pri, 'cogs'), { kind: 'sub' })] },
+      { n: 6, title: 'Expenses by nature', rows: [H('Distribution costs'), ...merge(cur.dist, pri && pri.dist), R('Total distribution costs', cur.distT, v(pri, 'distT'), { kind: 'sub' }), H('Administrative expenses'), ...merge(cur.admin, pri && pri.admin), R('Total administrative expenses', cur.adminT, v(pri, 'adminT'), { kind: 'sub' }), ...(cur.finT || (pri && pri.finT) ? [H('Finance costs'), ...merge(cur.fin, pri && pri.fin)] : [])] },
+      { n: 7, title: 'Income tax', rows: [R('Profit before tax', cur.pbt, v(pri, 'pbt'), { indent: true }), R(cur.taxBooked ? 'Tax as booked' : 'Tax at 30%', cur.tax, v(pri, 'tax'), { indent: true }), R('Current tax payable at year end', sA.tax, v(sB, 'tax'), { kind: 'sub' })],
+        foot: 'URA taxes profit after its own adjustments: depreciation is replaced by capital allowances and some expenses are not allowed. Withholding tax suffered and provisional tax paid are credited against the final tax (see Tax returns › Income tax).' },
+      { n: 8, title: 'Property, plant and equipment', rows: [R('Cost', sA.ppeCost, v(sB, 'ppeCost'), { indent: true }), R('Accumulated depreciation', -sA.accDep, sB ? -sB.accDep : null, { indent: true }), R('Carrying amount', sA.ppe, v(sB, 'ppe'), { kind: 'sub' })] },
+      { n: 9, title: 'Inventories', rows: [R('Goods for resale and materials, at cost', sA.inventory, v(sB, 'inventory'), { kind: 'sub' })], foot: (books.cfg.fy || {})[fy] && Number(books.cfg.fy[fy].closing) ? 'From the year-end stock count.' : 'No year-end stock count has been entered for this year, so closing stock equals opening stock. Enter the count in Tax returns › Income tax.' },
+      { n: 10, title: 'Trade and other receivables', rows: [R('Trade receivables', sA.tradeRec, v(sB, 'tradeRec'), { indent: true }), R('Other receivables, prepayments and tax recoverable', sA.otherRec, v(sB, 'otherRec'), { indent: true }), R('Total', sA.tradeRec + sA.otherRec, sB ? sB.tradeRec + sB.otherRec : null, { kind: 'sub' }),
+        H('Ageing of trade receivables'), R('0 – 30 days', agA[0], agB && agB[0], { indent: true }), R('31 – 60 days', agA[1], agB && agB[1], { indent: true }), R('61 – 90 days', agA[2], agB && agB[2], { indent: true }), R('Over 90 days', agA[3], agB && agB[3], { indent: true })] },
+      { n: 11, title: 'Cash and cash equivalents', rows: [...moneyRows, R('Total', sA.cash - sA.overdraft, sB ? sB.cash - sB.overdraft : null, { kind: 'sub' })] },
+      { n: 12, title: 'Trade and other payables', rows: [R('Trade payables', sA.tradePay, v(sB, 'tradePay'), { indent: true }), R('Customer deposits', sA.custAdv, v(sB, 'custAdv'), { indent: true }), R('Other payables and accruals', sA.otherPay, v(sB, 'otherPay'), { indent: true }), H('Taxes and statutory deductions'), ...dutyRows] },
+      { n: 13, title: 'Share capital / capital', rows: [R('Capital at year end', sA.capital, v(sB, 'capital'), { kind: 'sub' })], foot: 'State the number and value of issued shares from the company register (URSB).' },
+      { n: 14, title: 'Related parties', text: 'List directors and companies under common control, and any sales, purchases, loans or balances with them during the year. Amounts owed to or by directors must be shown separately.' },
+      { n: 15, title: 'Events after the reporting date', text: 'State any significant event between the year end and the date the directors approve these statements, or "None".' },
+    ];
+
+    // Ratios.
+    const r = (a, b) => (b ? a / b : null);
+    const dayRat = (a, b) => (b ? (a / b) * (partial ? Math.max(1, (new Date(endA) - new Date(cur.from)) / 864e5 + 1) : 365) : null);
+    const ratios = [
+      { k: 'Gross margin', a: r(cur.gp, cur.revenue), b: pri && r(pri.gp, pri.revenue), pct: true, hint: 'Gross profit ÷ revenue' },
+      { k: 'Operating margin', a: r(cur.op, cur.revenue), b: pri && r(pri.op, pri.revenue), pct: true, hint: 'Operating profit ÷ revenue' },
+      { k: 'Net margin', a: r(cur.profit, cur.revenue), b: pri && r(pri.profit, pri.revenue), pct: true, hint: 'Profit for the year ÷ revenue' },
+      { k: 'Current ratio', a: r(sA.ca, sA.cl), b: sB && r(sB.ca, sB.cl), x: true, hint: 'Current assets ÷ current liabilities (aim above 1.5)' },
+      { k: 'Quick ratio', a: r(sA.ca - sA.inventory, sA.cl), b: sB && r(sB.ca - sB.inventory, sB.cl), x: true, hint: 'Current assets without stock ÷ current liabilities' },
+      { k: 'Debtor days', a: dayRat(sA.tradeRec, cur.revenue), b: sB && pri && dayRat(sB.tradeRec, pri.revenue), d: true, hint: 'How long customers take to pay' },
+      { k: 'Stock days', a: dayRat(sA.inventory, cur.cogs), b: sB && pri && dayRat(sB.inventory, pri.cogs), d: true, hint: 'How long stock sits before it sells' },
+      { k: 'Creditor days', a: dayRat(sA.tradePay, cur.cogs), b: sB && pri && dayRat(sB.tradePay, pri.cogs), d: true, hint: 'How long we take to pay suppliers' },
+      { k: 'Debt to equity', a: r(sA.loanLiab + sA.overdraft, sA.equity), b: sB && r(sB.loanLiab + sB.overdraft, sB.equity), x: true, hint: 'Borrowings ÷ equity' },
+    ];
+
+    const checks = [
+      { ok: Math.abs(sA.ta - sA.tel) < 1, label: 'Statement of financial position balances', bad: `Out by ${num(Math.abs(sA.ta - sA.tel))}. The opening balances don't agree — fix them in Books › Ledgers.` },
+      { ok: Math.abs(cA.diff) < 1, label: 'Cash flow agrees to the cash and bank balances', bad: `Differs by ${num(Math.abs(cA.diff))}.` },
+      { ok: !!((books.cfg.fy || {})[fy] && Number(books.cfg.fy[fy].closing)) || partial, label: partial ? 'Year-end stock count (needed after 30 June)' : 'Year-end stock count entered', bad: 'Enter the closing stock value in Tax returns › Income tax — without it, profit is wrong.' },
+      { ok: Math.abs(books.openDiff || 0) < 1, label: 'Opening balances are balanced', bad: `Debits and credits differ by ${num(Math.abs(books.openDiff || 0))}.` },
+      { ok: Math.abs(reGap) < 1 || !s0, label: "Opening retained earnings agree to last year's close", bad: `Differs by ${num(Math.abs(reGap))} — usually last year's closing stock differs from this year's opening stock.` },
+    ];
+    return { meta, pl, bs, cf, soce, notes, ratios, checks, cur, pri, sA, sB, cA, cB };
+  }
+
+  // ── Print the whole pack (A4) ──
+  function printPack(pk) {
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const m = pk.meta;
+    const tbl = (rows, cols) => `<table><thead><tr><th>${''}</th><th class="nt">Note</th>${cols.map((c) => `<th class="n">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => r.kind === 'h'
+      ? `<tr class="h"><td colspan="${2 + cols.length}">${esc(r.label)}</td></tr>`
+      : `<tr class="${r.kind || ''}"><td class="${r.indent ? 'in' : ''}">${esc(r.label)}</td><td class="nt">${r.note || ''}</td><td class="n">${acc(r.a)}</td>${cols.length > 1 ? `<td class="n">${acc(r.b)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+    const cols = [m.colA, m.colB];
+    const page = (title, sub, body) => `<section><div class="eh">${esc(m.company)}</div><h2>${esc(title)}</h2><div class="s">${esc(sub)}</div>${body}<div class="ft">The notes form part of these financial statements. Amounts in Uganda shillings (UGX). Draft — not audited.</div></section>`;
+    const soce = `<table><thead><tr><th></th><th class="n">Capital</th><th class="n">Retained earnings</th><th class="n">Total</th></tr></thead><tbody>${pk.soce.map((r) => `<tr class="${r.kind || ''}"><td>${esc(r.label)}</td><td class="n">${r.a == null ? '' : acc(r.a)}</td><td class="n">${r.b == null ? '' : acc(r.b)}</td><td class="n">${acc(r.c)}</td></tr>`).join('')}</tbody></table>`;
+    const notes = pk.notes.map((n) => `<div class="note"><h3>${n.n}. ${esc(n.title)}</h3>${n.text ? `<p>${esc(n.text)}</p>` : ''}${n.items ? `<ul>${n.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}${n.rows ? tbl(n.rows, cols) : ''}${n.foot ? `<p class="s">${esc(n.foot)}</p>` : ''}</div>`).join('');
+    const w = window.open('', '_blank'); if (!w) { ToastStore.push('Allow pop-ups to print.', { title: 'Print', icon: 'doc', tone: 'warn' }); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(m.company)} — Financial statements ${esc(m.periodA)}</title><style>
+      body{font-family:'Plus Jakarta Sans',Arial,sans-serif;color:#0B1A33;margin:0;font-size:11.5px}section{page-break-after:always;padding:6mm 2mm}section:last-child{page-break-after:auto}
+      .cover{display:flex;flex-direction:column;justify-content:center;min-height:240mm}.cover h1{font-size:30px;margin:0 0 6px}.cover .big{font-size:18px;color:#3A4A66;font-weight:700}
+      .eh{font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#5A6B85;font-weight:800}h2{font-size:17px;margin:4px 0 2px}h3{font-size:13px;margin:14px 0 6px}.s{color:#5A6B85;margin:2px 0 12px;font-weight:600}
+      table{width:100%;border-collapse:collapse;margin-bottom:6px}th{border-bottom:1.5px solid #0B1A33;text-align:left;padding:6px 6px;font-size:10.5px}th.n,td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;width:110px}th.nt,td.nt{width:40px;text-align:center;color:#5A6B85}
+      td{padding:5px 6px;border-bottom:1px solid #EEF1F6}td.in{padding-left:18px}tr.h td{font-weight:800;padding-top:12px;border-bottom:none}tr.sub td{font-weight:800;border-top:1px solid #0B1A33}tr.grand td{font-weight:800;border-top:1.5px solid #0B1A33;border-bottom:3px double #0B1A33}
+      .ft{margin-top:16px;color:#8A98B0;font-size:9.5px}ul{margin:4px 0 0 18px;padding:0}li{margin-bottom:3px}.sig{display:flex;gap:40px;margin-top:40px}.sig div{flex:1;border-top:1px solid #0B1A33;padding-top:6px;font-weight:700}
+      ol{line-height:1.9}@page{size:A4;margin:14mm}</style></head><body>
+      <section class="cover"><div class="eh">Annual report</div><h1>${esc(m.company)}</h1><div class="big">Financial statements — ${esc(m.periodA)}</div><div class="s" style="margin-top:14px">${m.tin ? 'TIN ' + esc(m.tin) + ' · ' : ''}Plot 14, Industrial Area, Kampala, Uganda</div>
+        <div class="s">Prepared under the IFRS for SMEs Accounting Standard · Draft for directors' review — not audited</div>
+        <h3 style="margin-top:30px">Contents</h3><ol><li>Statement of profit or loss</li><li>Statement of financial position</li><li>Statement of changes in equity</li><li>Statement of cash flows</li><li>Notes to the financial statements</li><li>Directors' approval</li></ol></section>
+      ${page('Statement of profit or loss', 'For the ' + (m.partial ? 'period ' : 'year ') + m.periodA, tbl(pk.pl, cols))}
+      ${page('Statement of financial position', 'As at ' + shortDate(m.endA), tbl(pk.bs, [shortDate(m.endA), m.endB ? shortDate(m.endB) : 'Prior year']))}
+      ${page('Statement of changes in equity', 'For the ' + (m.partial ? 'period ' : 'year ') + m.periodA, soce)}
+      ${page('Statement of cash flows', 'For the ' + (m.partial ? 'period ' : 'year ') + m.periodA + ' · indirect method', tbl(pk.cf, cols))}
+      <section><div class="eh">${esc(m.company)}</div><h2>Notes to the financial statements</h2>${notes}</section>
+      <section><div class="eh">${esc(m.company)}</div><h2>Directors' approval</h2><p>The directors are responsible for preparing financial statements that give a true and fair view in accordance with the IFRS for SMEs Accounting Standard and the Companies Act, 2012 of Uganda. These financial statements were approved by the board of directors on ____________________ and signed on its behalf by:</p>
+        <div class="sig"><div>Director</div><div>Director</div></div><p class="ft">Printed ${new Date().toLocaleString('en-GB')} by ${esc(whoAmI())} from the KAVO Grid books.</p></section>
+      <script>window.onload=function(){window.print()}<\/script></body></html>`);
+    w.document.close();
+  }
+  function exportPack(pk) {
+    const m = pk.meta, head = ['', 'Note', m.colA, m.colB];
+    const flat = (rows) => rows.map((r) => (r.kind === 'h' ? [r.label] : [(r.indent ? '   ' : '') + r.label, r.note || '', r.a == null ? '' : r0(r.a), r.b == null ? '' : r0(r.b)]));
+    const top = (t, sub) => [[m.company], [t], [sub], []];
+    const noteRows = pk.notes.flatMap((n) => [[n.n + '. ' + n.title], ...(n.text ? [[n.text]] : []), ...(n.items || []).map((i) => ['• ' + i]), ...(n.rows ? flat(n.rows) : []), ...(n.foot ? [[n.foot]] : []), []]);
+    exportXlsx(`KAVO-Financial-Statements-${fyLabel(m.fy).replace(/[ /]/g, '-')}.xlsx`, [
+      ['Profit or loss', [...top('Statement of profit or loss', m.periodA), head, ...flat(pk.pl)]],
+      ['Financial position', [...top('Statement of financial position', 'As at ' + m.endA), ['', 'Note', m.endA, m.endB || ''], ...flat(pk.bs)]],
+      ['Changes in equity', [...top('Statement of changes in equity', m.periodA), ['', 'Capital', 'Retained earnings', 'Total'], ...pk.soce.map((r) => [r.label, r.a == null ? '' : r0(r.a), r.b == null ? '' : r0(r.b), r0(r.c)])]],
+      ['Cash flows', [...top('Statement of cash flows', m.periodA), head, ...flat(pk.cf)]],
+      ['Notes', [...top('Notes to the financial statements', m.periodA), ['', 'Note', m.colA, m.colB], ...noteRows]],
+      ['Ratios', [...top('Key ratios', m.periodA), ['Ratio', m.colA, m.colB, 'Meaning'], ...pk.ratios.map((x) => [x.k, x.a == null ? '' : x.pct ? +(x.a * 100).toFixed(1) + '%' : x.d ? Math.round(x.a) + ' days' : x.a.toFixed(2), x.b == null ? '' : x.pct ? +(x.b * 100).toFixed(1) + '%' : x.d ? Math.round(x.b) + ' days' : x.b.toFixed(2), x.hint])]],
+    ]);
+  }
+
+  // ── On-screen statement table ──
+  function FsTable({ rows, cols, books, openLedger, three, hideNote }) {
+    const th = { textAlign: 'right', padding: '10px 12px', fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap', borderBottom: `1.5px solid ${T.ink}` };
+    return (
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: F, minWidth: 560 }}>
+          <thead><tr><th style={{ ...th, textAlign: 'left' }}></th>{!three && !hideNote && <th style={{ ...th, textAlign: 'center', width: 56 }}>Note</th>}{cols.map((c) => <th key={c} style={{ ...th, width: 150 }}>{c}</th>)}</tr></thead>
+          <tbody>{rows.map((r, i) => {
+            if (r.kind === 'h') return <tr key={i}><td colSpan={2 + cols.length} style={{ padding: '16px 12px 6px', fontSize: 13, fontWeight: 800, color: T.ink, letterSpacing: 0.2 }}>{r.label}</td></tr>;
+            const strong = r.kind === 'sub' || r.kind === 'grand';
+            const td = { padding: '9px 12px', fontSize: 14, fontWeight: strong ? 800 : 600, color: strong ? T.ink : '#33425C', fontVariantNumeric: 'tabular-nums', borderBottom: r.kind === 'grand' ? `3px double ${T.ink}` : `1px solid ${T.lineSoft}`, borderTop: strong ? `1px solid ${T.ink}` : undefined, background: r.kind === 'grand' ? T.surface : undefined };
+            const vals = three ? [r.a, r.b, r.c] : [r.a, r.b];
+            return (
+              <tr key={i}>
+                <td style={{ ...td, paddingLeft: r.indent ? 28 : 12 }}>{r.ledger && openLedger ? <span onClick={() => openLedger(r.ledger)} style={{ color: T.blue, cursor: 'pointer', fontWeight: 700 }}>{r.label}</span> : r.label}</td>
+                {!three && !hideNote && <td style={{ ...td, textAlign: 'center', color: T.sub, fontWeight: 700 }}>{r.note || ''}</td>}
+                {vals.slice(0, cols.length).map((v, j) => <td key={j} style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap', color: strong && v != null && v < -0.5 ? T.red : td.color, opacity: j > 0 && !three ? 0.75 : 1 }}>{three && v == null ? '' : acc(v)}</td>)}
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+    );
+  }
+
+  function StatementCard({ title, sub, children, meta }) {
+    return (
+      <Card pad={0} style={{ overflow: 'hidden' }}>
+        <div style={{ padding: '18px 22px 12px', borderBottom: `1px solid ${T.line}` }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 1.6, color: T.sub, textTransform: 'uppercase' }}>{meta.company}</div>
+          <div style={{ fontSize: 19, fontWeight: 800, color: T.ink, marginTop: 4 }}>{title}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: T.sub, marginTop: 2 }}>{sub}</div>
+        </div>
+        <div style={{ padding: '4px 10px 14px' }}>{children}</div>
+      </Card>
+    );
+  }
+
+  function FinancialStatements({ openLedger }) {
+    const books = useBooks();
+    const fyNow = fyOf(monthOf(todayISO()));
+    const fy0 = firstFy(books);
+    const [fy, setFy] = React.useState(fyNow);
+    const [sub, setSub] = React.useState('pl');
+    const [estTax, setEstTax] = React.useState(true);
+    const pk = React.useMemo(() => buildPack(books, fy, estTax), [books, fy, estTax]);
+    const m = pk.meta;
+    const fys = []; for (let y = Math.min(fy0, fyNow); y <= fyNow; y++) fys.push(y);
+    const SUBS = [['pl', 'Profit or loss'], ['bs', 'Financial position'], ['soce', 'Changes in equity'], ['cf', 'Cash flows'], ['notes', 'Notes'], ['ratios', 'Ratios'], ['check', 'Checks']];
+    const bad = pk.checks.filter((c) => !c.ok).length;
+    const period = 'For the ' + (m.partial ? 'period ' : 'year ') + m.periodA;
+    const fmtR = (x, v) => (v == null || !isFinite(v) ? '—' : x.pct ? (v * 100).toFixed(1) + '%' : x.d ? Math.round(v) + ' days' : v.toFixed(2));
+    return (
+      <div>
+        <Card pad={16} style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 6 }}>Financial year</div>
+              <Select value={String(fy)} onChange={(v) => setFy(Number(v))} width={210} options={fys.slice().reverse().map((y) => ({ value: String(y), label: fyLabel(y) + (y === fyNow ? ' (current)' : '') }))} />
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, color: T.ink, cursor: 'pointer', marginTop: 18 }}>
+              <window.Switch on={estTax} onClick={() => setEstTax(!estTax)} /> Include estimated income tax (30%)
+            </label>
+            <div style={{ flex: 1 }} />
+            <button onClick={() => setSub('check')} style={{ marginTop: 18, border: 'none', cursor: 'pointer', fontFamily: F, fontWeight: 800, fontSize: 13, padding: '8px 12px', borderRadius: 999, background: bad ? '#FFF3DC' : T.greenWash, color: bad ? (T.amberInk || '#9A6700') : T.green }}>
+              {bad ? `${bad} check${bad > 1 ? 's' : ''} need attention` : 'All checks passed'}
+            </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
+              <Button variant="ghost" icon="download" onClick={() => exportPack(pk)}>Excel pack</Button>
+              <Button icon="doc" onClick={() => printPack(pk)}>Print full set</Button>
+            </div>
+          </div>
+        </Card>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>{SUBS.map(([k, l]) => <Chip key={k} on={sub === k} onClick={() => setSub(k)}>{l}</Chip>)}</div>
+        {m.partial && sub !== 'check' && <Note>{fyLabel(fy)} is still running — the current column shows the year to {shortDate(m.endA)}. Final figures need the 30 June stock count.</Note>}
+        {sub === 'pl' && <StatementCard title="Statement of profit or loss" sub={period} meta={m}><FsTable rows={pk.pl} cols={[m.colA, m.colB]} books={books} openLedger={openLedger} /></StatementCard>}
+        {sub === 'bs' && <StatementCard title="Statement of financial position" sub={'As at ' + shortDate(m.endA)} meta={m}><FsTable rows={pk.bs} cols={[shortDate(m.endA), m.endB ? shortDate(m.endB) : 'Prior year']} books={books} openLedger={openLedger} /></StatementCard>}
+        {sub === 'soce' && <StatementCard title="Statement of changes in equity" sub={period} meta={m}><FsTable rows={pk.soce} cols={['Capital', 'Retained earnings', 'Total']} three /></StatementCard>}
+        {sub === 'cf' && <StatementCard title="Statement of cash flows" sub={period + ' · indirect method'} meta={m}><FsTable rows={pk.cf} cols={[m.colA, m.colB]} books={books} openLedger={openLedger} /></StatementCard>}
+        {sub === 'notes' && <div style={{ display: 'grid', gap: 12 }}>{pk.notes.map((n) => (
+          <Card key={n.n} pad={18}>
+            <div style={{ fontWeight: 800, fontSize: 15, color: T.ink, marginBottom: 6 }}>{n.n}. {n.title}</div>
+            {n.text && <div style={{ fontSize: 13.5, color: '#33425C', fontWeight: 600, lineHeight: 1.6, maxWidth: '75ch' }}>{n.text}</div>}
+            {n.items && <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 13.5, color: '#33425C', fontWeight: 600, lineHeight: 1.6, maxWidth: '80ch' }}>{n.items.map((i, k) => <li key={k} style={{ marginBottom: 4 }}>{i}</li>)}</ul>}
+            {n.rows && <FsTable rows={n.rows} cols={[m.colA, m.colB]} books={books} openLedger={openLedger} hideNote />}
+            {n.foot && <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 8, lineHeight: 1.5, maxWidth: '80ch' }}>{n.foot}</div>}
+          </Card>))}</div>}
+        {sub === 'ratios' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>{pk.ratios.map((x) => (
+          <Card key={x.k} pad={16}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, textTransform: 'uppercase', letterSpacing: 0.4 }}>{x.k}</div>
+            <div style={{ fontSize: 24, fontWeight: 800, color: T.ink, marginTop: 6, fontVariantNumeric: 'tabular-nums' }}>{fmtR(x, x.a)}</div>
+            <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 2 }}>{m.colB}: {fmtR(x, x.b)}</div>
+            <div style={{ fontSize: 12.5, color: '#33425C', fontWeight: 600, marginTop: 8, lineHeight: 1.45 }}>{x.hint}</div>
+          </Card>))}</div>}
+        {sub === 'check' && <Card pad={18}>
+          <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 10 }}>Before you send these to the auditor</div>
+          {pk.checks.map((c) => (
+            <div key={c.label} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '10px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+              <span style={{ width: 24, height: 24, borderRadius: 999, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: c.ok ? T.greenWash : '#FFF3DC', color: c.ok ? T.green : (T.amberInk || '#9A6700'), fontWeight: 800 }}>{c.ok ? '✓' : '!'}</span>
+              <div><div style={{ fontWeight: 800, fontSize: 14 }}>{c.label}</div>{!c.ok && <div style={{ fontSize: 13, color: T.sub, fontWeight: 600, marginTop: 2 }}>{c.bad}</div>}</div>
+            </div>))}
+          <div style={{ fontSize: 12.5, color: T.sub, fontWeight: 600, marginTop: 12, lineHeight: 1.55 }}>These statements are built from the books in this system. They are a management draft: an ICPAU-registered auditor must audit and sign the final set.</div>
+        </Card>}
+      </div>
+    );
+  }
+
   // ── Page ─────────────────────────────────────────────────────────────────
+  // v59: reorganised like a professional accounting system:
+  //   Overview · Transactions · Books · Financial statements · Tax · Business reports · Settings
+  // Business reports (formerly the separate Reports page) now live here.
   function AdminAccounts() {
     const cfg = useCfg();
     const auth = useAuth ? useAuth() : null;
-    const [tab, setTab] = React.useState('overview');
+    const can = (mod) => !!auth && (auth.role === 'admin' || (auth.permissions || []).includes(mod));
+    const fullBooks = can('Accounts'), reportsOk = can('Reports') || fullBooks;
+    const payload = (window.Router && window.Router.payload && window.Router.payload()) || {};
+    const [tab, setTab] = React.useState(payload.tab || (fullBooks ? 'overview' : 'reports'));
     const [month, setMonth] = React.useState(monthOf(todayISO()));
     const [edit, setEdit] = React.useState(null);
     const [efris, setEfris] = React.useState(null);
     const [voucher, setVoucher] = React.useState(null);
     const [booksSub, setBooksSub] = React.useState('tb');
+    const [booksLedger, setBooksLedger] = React.useState(null);
+    const [txSub, setTxSub] = React.useState('entries');
+    const [nav, setNav] = React.useState(0); // remounts a tab when we jump into it
     const dns = useDeliveryList();
     const openNew = (type) => setEdit({ type });
     const openEdit = (e) => { if (e.source === 'delivery') { const x = dns.find((y) => y.id === e.dnId); if (x) setEfris(x); } else setEdit(e); };
     // Open whatever a line in a report came from.
     const openSrc = (x) => { if (x.src === 'voucher') setVoucher(x.ref); else if (x.src === 'receipt') { if (window.Router) window.Router.go('receipts'); } else openEdit(x.ref); };
-    const go = (t, sub) => { if (t === 'books' && sub) setBooksSub(sub); setTab(t); };
-    const TABS = [{ id: 'overview', label: 'Overview' }, { id: 'entries', label: 'Sales, purchases & expenses' }, { id: 'vouchers', label: 'Vouchers' }, { id: 'books', label: 'Books & reports' }, { id: 'tax', label: 'Tax returns' }, { id: 'settings', label: 'Settings' }];
+    const openLedger = (id) => { setBooksLedger(id); setBooksSub('ledgers'); setTab('books'); setNav((n) => n + 1); };
+    const go = (t, sub) => {
+      if (t === 'entries' || t === 'vouchers') { setTxSub(t); setTab('transactions'); setNav((n) => n + 1); return; }
+      if (t === 'books') { setBooksLedger(null); if (sub) setBooksSub(sub); setNav((n) => n + 1); }
+      setTab(t);
+    };
+    const TABS = [
+      ...(fullBooks ? [{ id: 'overview', label: 'Overview' }, { id: 'transactions', label: 'Transactions' }, { id: 'books', label: 'Books' }, { id: 'statements', label: 'Financial statements' }, { id: 'tax', label: 'Tax returns' }] : []),
+      ...(reportsOk ? [{ id: 'reports', label: 'Business reports' }] : []),
+      ...(fullBooks ? [{ id: 'settings', label: 'Settings' }] : []),
+    ];
+    const cur = TABS.some((t) => t.id === tab) ? tab : (TABS[0] || {}).id;
+    const SUBTITLE = {
+      overview: 'Money position, this month and what is due',
+      transactions: 'Sales, purchases, expenses and vouchers',
+      books: 'Ledgers, trial balance, debtors, creditors and bank',
+      statements: 'Year-end statements under IFRS for SMEs, ready to print',
+      tax: 'VAT, WHT and income tax figures for URA',
+      reports: 'Sales, clients, deliveries, payments and stock',
+      settings: 'VAT, categories, opening balances and period lock',
+    };
     return (
       <div>
-        <PageHead title="Accounts" sub="Sales, purchases, expenses and vouchers — double-entry books, reports and URA tax figures">
-          <Button variant="ghost" icon="plus" onClick={() => setVoucher({ vtype: 'Payment' })}>Voucher</Button>
-          <Button variant="ghost" icon="plus" onClick={() => openNew('sale')}>Sales invoice</Button>
-          <Button variant="ghost" icon="plus" onClick={() => openNew('expense')}>Expense</Button>
-          <Button icon="plus" onClick={() => openNew('purchase')}>Local purchase</Button>
+        <PageHead title="Accounts" sub={SUBTITLE[cur] || ''}>
+          {fullBooks && <React.Fragment>
+            <Button variant="ghost" icon="plus" onClick={() => setVoucher({ vtype: 'Payment' })}>Voucher</Button>
+            <Button variant="ghost" icon="plus" onClick={() => openNew('sale')}>Sales invoice</Button>
+            <Button variant="ghost" icon="plus" onClick={() => openNew('expense')}>Expense</Button>
+            <Button icon="plus" onClick={() => openNew('purchase')}>Local purchase</Button>
+          </React.Fragment>}
         </PageHead>
-        {cfg.vatRegistered == null && (
+        {fullBooks && cfg.vatRegistered == null && (
           <Note tone="warn">
             <div style={{ fontWeight: 800, marginBottom: 6 }}>Is KAVO Grid registered for VAT?</div>
             This decides whether sales carry 18% VAT and whether VAT on purchases can be claimed. Check your URA registration (VAT appears as a tax head on your TIN certificate).
@@ -1679,13 +2142,14 @@
             </div>}
           </Note>
         )}
-        <window.GlideTabs variant="underline" tabs={TABS} value={tab} onChange={setTab} style={{ borderBottom: `1px solid ${T.line}`, marginBottom: 18 }} />
-        {tab === 'overview' && <OverviewTab month={month} setMonth={setMonth} go={go} />}
-        {tab === 'entries' && <EntriesTab month={month} setMonth={setMonth} openNew={openNew} openEdit={openEdit} />}
-        {tab === 'vouchers' && <VouchersTab open={setVoucher} />}
-        {tab === 'books' && <BooksTab key={booksSub} initial={booksSub} openSrc={openSrc} />}
-        {tab === 'tax' && <TaxTab month={month} setMonth={setMonth} onEfris={setEfris} />}
-        {tab === 'settings' && <SettingsTab />}
+        <window.GlideTabs variant="underline" tabs={TABS} value={cur} onChange={(t) => { setTab(t); if (t === 'books') setBooksLedger(null); }} style={{ borderBottom: `1px solid ${T.line}`, marginBottom: 18 }} />
+        {cur === 'overview' && <OverviewTab month={month} setMonth={setMonth} go={go} />}
+        {cur === 'transactions' && <TransactionsTab key={'tx' + nav} initial={txSub} month={month} setMonth={setMonth} openNew={openNew} openEdit={openEdit} openVoucher={setVoucher} openSrc={openSrc} onLedger={openLedger} />}
+        {cur === 'books' && <BooksTab key={'bk' + nav + booksSub} initial={booksSub} initialLedger={booksLedger} openSrc={openSrc} />}
+        {cur === 'statements' && <FinancialStatements openLedger={openLedger} />}
+        {cur === 'tax' && <TaxTab month={month} setMonth={setMonth} onEfris={setEfris} />}
+        {cur === 'reports' && (window.AdminReports ? <window.AdminReports embedded /> : <Note>Business reports are loading…</Note>)}
+        {cur === 'settings' && <SettingsTab />}
         {edit && <EntryModal initial={edit} onClose={() => setEdit(null)} />}
         {efris && <EfrisModal delivery={efris} onClose={() => setEfris(null)} />}
         {voucher && <VoucherModal initial={voucher} onClose={() => setVoucher(null)} />}

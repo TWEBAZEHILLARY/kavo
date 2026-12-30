@@ -7,14 +7,13 @@
 
   const NAV = [
     { id: 'dashboard', label: 'Dashboard', icon: 'box' },
-    { id: 'reports', label: 'Reports', icon: 'filter' },
     { id: 'products', label: 'Products', icon: 'package' },
     { id: 'clients', label: 'Clients', icon: 'user' },
     { id: 'orders', label: 'Orders', icon: 'cart' },
     { id: 'inquiries', label: 'Inquiries', icon: 'doc' },
     { id: 'quotes', label: 'Quotes', icon: 'download' },
     { id: 'receipts', label: 'Receipts', icon: 'check' },
-    { id: 'accounts', label: 'Accounts', icon: 'filter' },
+    { id: 'accounts', label: 'Accounts & reports', icon: 'filter' },
     { id: 'deliveries', label: 'Deliveries', icon: 'cart' },
     { id: 'lpos', label: 'LPO', icon: 'doc' },
     { id: 'letters', label: 'Letters', icon: 'doc' },
@@ -25,7 +24,9 @@
   // RBAC: each view maps to the permission module that unlocks it.
   // Dashboard is always available to a signed-in user. Settings is admin-only.
   const VIEW_PERM = { dashboard: null, reports: 'Reports', products: 'Products', clients: 'Clients', orders: 'Orders', inquiries: 'Inquiries', quotes: 'Quotes', receipts: 'Receipts', accounts: 'Accounts', deliveries: 'Deliveries', lpos: 'LPOs', letters: 'Letters', visitors: 'Visitors', employees: 'Employees', settings: '__admin__' };
-  const canView = (auth, id) => !!auth && (VIEW_PERM[id] === '__admin__' ? auth.role === 'admin' : (!VIEW_PERM[id] || auth.role === 'admin' || (auth.permissions || []).includes(VIEW_PERM[id])));
+  const canView = (auth, id) => !!auth && (VIEW_PERM[id] === '__admin__' ? auth.role === 'admin' : (!VIEW_PERM[id] || auth.role === 'admin' || (auth.permissions || []).includes(VIEW_PERM[id])
+    // v59: Reports moved into Accounts › Business reports, so Reports permission also opens Accounts.
+    || (id === 'accounts' && (auth.permissions || []).includes('Reports'))));
 
   // ── Sidebar ──────────────────────────────────────────────────────────────
   function Sidebar({ view, go, open, onClose }) {
@@ -160,7 +161,10 @@
   // ── App ──────────────────────────────────────────────────────────────────
   function App() {
     const auth = useAuth();
-    const [view, go] = useRouter();
+    const [view0, go] = useRouter();
+    // v59: the old Reports page lives in Accounts › Business reports; old links still work.
+    const view = view0 === 'reports' ? 'accounts' : view0;
+    React.useEffect(() => { if (view0 === 'reports') go('accounts', { tab: 'reports' }); }, [view0]);
     const [menu, setMenu] = React.useState(false);
     // RBAC guard: bounce out of any view the signed-in user can't access.
     React.useEffect(() => {

@@ -1173,12 +1173,13 @@ ${ledgerFoot()}`;
     { id: 'accounts', label: 'Accounts', icon: 'box' },
   ];
 
-  function Reports() {
+  // v59: shown inside Accounts › Business reports (embedded); still works on its own.
+  function Reports({ embedded }) {
     const d = useData();
     const [tab, setTab] = React.useState('overview');
     return (
       <div>
-        <PageHead title="Reports" sub="Filter, review and export live order, client and stock data" />
+        {!embedded && <PageHead title="Reports" sub="Filter, review and export live order, client and stock data" />}
         <window.GlideTabs tabs={TABS} value={tab} onChange={setTab} style={{ marginBottom: 20 }} />
         {tab === 'overview' && (window.AdminReportsOverview ? <window.AdminReportsOverview embedded /> : null)}
         {tab === 'ledgers' && <ClientLedgerReport d={d} />}
