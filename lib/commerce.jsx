@@ -456,7 +456,7 @@
                 <div key={p.id} onClick={() => ModalStore.open('productDetails', { id: p.id })} style={{ background: '#fff', border: `1px solid ${T.line}`, borderRadius: 14, overflow: 'hidden', display: 'flex', flexDirection: 'column', cursor: 'pointer' }}>
                   <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
                   <div style={{ padding: '12px 13px 13px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                    <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
                     <div style={{ fontSize: 13.5, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '4px 0 6px', minHeight: 35 }}>{p.name}</div>
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, fontVariantNumeric: 'tabular-nums', marginBottom: 10 }}><span className="kg-sku">{p.sku}</span></div>
                     <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -859,7 +859,9 @@
         phone: (client && client.phone) || u.phone || '',
       };
     }, []);
-    const [form, setForm] = React.useState({ name: prefill.name, email: prefill.email, phone: prefill.phone, spec: svc ? `I'm interested in ${svc}. ` : '' });
+    const DRAFT = 'kg_inq_draft:' + (svc || 'rare');
+    const [form, setForm] = React.useState(() => { const base = { name: prefill.name, email: prefill.email, phone: prefill.phone, spec: svc ? `I'm interested in ${svc}. ` : '' }; try { const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); if (d) return { ...base, ...Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === 'string' && v.trim())) }; } catch (e) {} return base; });
+    React.useEffect(() => { try { sessionStorage.setItem(DRAFT, JSON.stringify(form)); } catch (e) {} }, [form]);
     const [file, setFile] = React.useState(null);
     const [drag, setDrag] = React.useState(false);
     const [touched, setTouched] = React.useState(false);
@@ -870,9 +872,10 @@
     const [emailErr, setEmailErr] = React.useState('');
     const wa = normWhatsApp(form.phone);
     const valid = form.name.trim() && emailShapeOk(form.email) && wa && form.spec.trim();
-    const submit = async () => {
+    const submit = async (ev) => {
+      const btnEl = ev && ev.currentTarget;
       setTouched(true);
-      if (!valid) { ToastStore.push('Add your name, a real email address, your WhatsApp number and the part spec.', { title: 'Check the form', icon: 'doc', tone: 'error' }); return; }
+      if (!valid) { if (window.KG_shake) window.KG_shake(btnEl); ToastStore.push('Add your name, a real email address, your WhatsApp number and the part spec.', { title: 'Check the form', icon: 'doc', tone: 'error' }); return; }
       const typo = emailTypo(form.email);
       if (typo) { setEmailErr(`Did you mean ${typo}?`); setForm((f) => ({ ...f, email: typo })); ToastStore.push(`We corrected your email to ${typo}. Check it and press Send again.`, { title: 'Check your email', icon: 'doc', tone: 'warn' }); return; }
       setChecking(true);
@@ -922,6 +925,7 @@
         client_name: name, client_email: email, client_phone: phone || '—',
         message, inquiry_id: rec ? rec.id : '',
       });
+      try { sessionStorage.removeItem(DRAFT); } catch (e) {}
       ModalStore.close();
       ToastStore.push(`Thanks ${name.split(' ')[0]} — our team usually replies within 24 hours on WhatsApp (${phone}) and by email (${email}). Replies also appear under the Messages icon at the top of this page.`, { title: 'Inquiry sent', icon: 'check', tone: 'ok' });
     };
@@ -933,7 +937,7 @@
         <ModalHead title={svc || 'Source a rare part'} sub={svc ? `Tell us what you need — our desk replies within 24h` : "Obsolete, hard-to-find or bulk — we'll quote within 24h"} onClose={() => ModalStore.close()} />
         <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '20px 22px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
-            <div><label style={lbl}>Your name</label><input value={form.name} onChange={set('name')} placeholder="Jane Okello" style={{ ...fld, ...err(!form.name.trim()) }} /></div>
+            <div><label style={lbl}>Your name</label><input value={form.name} onChange={set('name')} placeholder="Jane Okello" style={{ ...fld, ...err(!form.name.trim()) }} />{touched && !form.name.trim() && <div style={{ fontSize: 12, fontWeight: 700, color: T.red, marginTop: 5 }}>Type your name so we know who to reply to.</div>}</div>
             <div><label style={lbl}>Email <span style={{ color: T.sub, fontWeight: 600 }}>(we send our reply here)</span></label><input type="email" value={form.email} onChange={(e) => { setEmailErr(''); set('email')(e); }} placeholder="jane@company.co.ug" style={{ ...fld, ...((touched && !emailShapeOk(form.email)) || emailErr ? { borderColor: T.red } : null) }} />
               {(emailErr || (touched && !emailShapeOk(form.email))) && <div style={{ fontSize: 12, fontWeight: 700, color: T.red, marginTop: 5 }}>{emailErr || 'Enter a real email address you can open.'}</div>}</div>
           </div>
@@ -947,6 +951,7 @@
           <div style={{ marginBottom: 14 }}>
             <label style={lbl}>Part description / specs</label>
             <textarea value={form.spec} onChange={set('spec')} rows={4} placeholder="Part number, ratings, brand, quantity — or describe what it does." style={{ ...fld, resize: 'vertical', lineHeight: 1.5, ...err(!form.spec.trim()) }} />
+            {touched && !form.spec.trim() && <div style={{ fontSize: 12, fontWeight: 700, color: T.red, marginTop: 5 }}>Describe the part: a part number, rating or what it does is enough.</div>}
           </div>
           <label style={lbl}>Datasheet or photo <span style={{ color: T.sub, fontWeight: 600 }}>(optional)</span></label>
           <div onClick={() => inputRef.current?.click()}
@@ -1395,7 +1400,7 @@
         style={{ width: 200, flexShrink: 0, background: '#fff', border: `1px solid ${T.line}`, borderRadius: 13, overflow: 'hidden', display: 'flex', flexDirection: 'column', cursor: 'pointer' }}>
         <div style={{ height: 116, background: T.surface, borderBottom: `1px solid ${T.line}` }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" /></div>
         <div style={{ padding: '11px 12px 13px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
           <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, lineHeight: 1.3, margin: '4px 0 8px', minHeight: 32 }}>{p.name}</div>
           <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <AnimatedPrice ugx={p.ugx} style={{ fontSize: 14.5, fontWeight: 800, color: T.ink }} />
@@ -1449,7 +1454,7 @@
             </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: T.blue, letterSpacing: 0.5, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: T.sub, letterSpacing: 0.5, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
               <div style={{ fontSize: 27, fontWeight: 800, color: T.ink, letterSpacing: -0.6, lineHeight: 1.15, margin: '6px 0 10px' }}>{p.name}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
                 {p.reviews.length > 0 && <React.Fragment><Stars value={p.rating} size={17} />
@@ -1464,7 +1469,7 @@
                 {p.was && <AnimatedPrice ugx={p.was} style={{ fontSize: 17, fontWeight: 600, color: T.sub, textDecoration: 'line-through', paddingBottom: 4 }} />}
                 {off > 0 && <span style={{ fontSize: 13, fontWeight: 800, color: T.red, background: '#FDECEC', padding: '5px 10px', borderRadius: 8, marginBottom: 3 }}>Save {off}%</span>}
               </div>
-              <div style={{ fontSize: 14, color: T.sub, fontWeight: 600, lineHeight: 1.55, marginBottom: 18, whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{p.description}</div>
+              <div style={{ fontSize: 14, color: T.sub, fontWeight: 600, lineHeight: 1.55, marginBottom: 18, maxWidth: '68ch', whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{p.description}</div>
               {p.specList && p.specList.filter((s) => s.k).length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 8, marginBottom: 18 }}>
                   {p.specList.filter((s) => s.k).slice(0, 4).map((s, i) => (
@@ -1505,7 +1510,7 @@
           <div className="kg-pd-specs" style={{ padding: '26px 24px 4px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.15fr)', gap: 24, alignItems: 'start' }}>
             <div>
               <div style={{ fontSize: 18, fontWeight: 800, color: T.ink, letterSpacing: -0.4, marginBottom: 12 }}>Product Description</div>
-              <div style={{ fontSize: 14, color: T.ink, fontWeight: 500, lineHeight: 1.7, whiteSpace: 'pre-line', textWrap: 'pretty' }}>{p.description}</div>
+              <div style={{ fontSize: 14, color: T.ink, fontWeight: 500, lineHeight: 1.7, maxWidth: '68ch', whiteSpace: 'pre-line', textWrap: 'pretty' }}>{p.description}</div>
             </div>
             <div>
               <div style={{ fontSize: 18, fontWeight: 800, color: T.ink, letterSpacing: -0.4, marginBottom: 12 }}>Specifications</div>
