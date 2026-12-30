@@ -37,7 +37,7 @@
           {off > 0 && <div style={{ position: 'absolute', bottom: 10, right: 10, background: T.red, color: '#fff', fontSize: 12,
             fontWeight: 800, padding: '3px 8px', borderRadius: 7 }}>−{off}%</div>}
           {flame && <div style={{ position: 'absolute', bottom: 10, left: 10, width: 30, height: 30, borderRadius: 999, background: T.red,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 3px 8px rgba(229,72,77,.4)' }}><Icon name="fire" size={17} color="#fff" /></div>}
+            display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 6px rgba(11,26,51,.18)' }}><Icon name="fire" size={17} color="#fff" /></div>}
         </div>
         <div style={{ padding: '13px 14px 15px', display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, letterSpacing: 0.4, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
@@ -56,7 +56,7 @@
             <button onClick={(e) => { e.stopPropagation(); window.KG_pulse && window.KG_pulse(e.currentTarget); cart.add(p.id); ToastStore.push(p.name, { title: 'Added to cart', icon: 'cart', tone: 'ok' }); }}
               title={inCart ? 'In cart' : 'Add to cart'} className="kg-press"
               style={{ width: 40, height: 40, borderRadius: 11, border: 'none', background: inCart ? '#E5F4EC' : T.blue, color: inCart ? T.green : '#fff',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: inCart ? 'none' : '0 4px 12px rgba(20,87,230,.32)' }}>
+              display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: inCart ? 'none' : '0 4px 12px rgba(11,26,51,.14)' }}>
               <span key={inCart ? 'in' : 'add'} className={inCart ? 'kg-swap' : undefined} style={{ display: 'inline-flex' }}><Icon name={inCart ? 'check' : 'cart'} size={19} stroke={inCart ? 2.4 : 2} /></span></button>}
           </div>
         </div>
@@ -87,7 +87,7 @@
           <div className="ka-flash-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', background: tint, borderBottom: `1px solid ${T.line}` }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
               <div style={{ width: 44, height: 44, borderRadius: 12, background: iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={24} color="#fff" /></div>
-              <div><div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>{title}</div><div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>{sub}</div></div>
+              <div className="kg-reveal"><div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>{title}</div><div style={{ fontSize: 13, color: T.sub, fontWeight: 600 }}>{sub}</div></div>
             </div>
             <div style={{ fontSize: 13, fontWeight: 700, color: T.sub }}>{items.length} products</div>
           </div>
@@ -245,7 +245,7 @@
     return (
       <div ref={boxRef} className="ka-search" style={{ flex: 1, position: 'relative' }}>
         <div className="ka-search-bar" style={{ display: 'flex', alignItems: 'center', height: 50, border: `2px solid ${T.blue}`, borderRadius: 12, overflow: 'hidden', background: '#fff',
-          boxShadow: focus ? '0 0 0 5px rgba(20,87,230,.14), 0 10px 28px rgba(20,87,230,.16)' : 'none', transform: focus && !window.KG_calm() ? 'translateY(-1px)' : 'none', transition: 'box-shadow .25s ease, transform .3s cubic-bezier(.34,1.56,.64,1)' }}>
+          boxShadow: focus ? '0 0 0 4px rgba(20,87,230,.14), 0 8px 22px rgba(11,26,51,.10)' : 'none', transform: focus && !window.KG_calm() ? 'translateY(-1px)' : 'none', transition: 'box-shadow .25s ease, transform .3s cubic-bezier(.34,1.56,.64,1)' }}>
           <div className="ka-search-cat" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px', borderRight: `1px solid ${T.line}`, fontSize: 14, fontWeight: 700, color: T.ink, height: '100%', whiteSpace: 'nowrap', maxWidth: 170 }}>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{scat}</span> <Icon name="chevronDown" size={15} color={T.sub} />
             <select aria-label="Search in category" value={scat} onChange={(e) => { setScat(e.target.value); if (q) setOpen(true); inRef.current && inRef.current.focus(); }}
