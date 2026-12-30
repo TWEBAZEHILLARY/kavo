@@ -1871,7 +1871,7 @@
     const dutyRows = [R('VAT payable / (receivable), net', -sA.vatNet, sB ? -sB.vatNet : null, { indent: true }),
       ...sA.duties.map((l) => R(l.name, -(sA.bal[l.id] || 0), sB ? -(sB.bal[l.id] || 0) : null, { ledger: l.id, indent: true })).filter((r) => Math.abs(r.a) >= 1 || Math.abs(r.b || 0) >= 1)];
     const notes = [
-      { n: 1, title: 'Reporting entity', text: `${COMPANY} is a private limited company incorporated in Uganda${meta.tin ? ' (TIN ' + meta.tin + ')' : ''}. Its registered office is Plot 14, Industrial Area, Kampala. The company supplies electrical, industrial and solar equipment, builds control panels and carries out installation works.` },
+      { n: 1, title: 'Reporting entity', text: `${COMPANY} is a private limited company incorporated in Uganda${meta.tin ? ' (TIN ' + meta.tin + ')' : ''}. Its office is at ${(window.PPS_COMPANY && window.PPS_COMPANY.address) || 'Kampala, Uganda'}. The company supplies electrical, industrial and solar equipment, builds control panels and carries out installation works.` },
       { n: 2, title: 'Basis of preparation', text: `These financial statements are prepared under the IFRS for SMEs Accounting Standard as adopted by ICPAU, on the historical cost basis and the going-concern assumption. They are presented in Uganda shillings (UGX). The financial year runs from 1 July to 30 June.${partial ? ' The current column covers the year to date only.' : ''} They are management drafts prepared from the company's books and have not been audited.` },
       { n: 3, title: 'Significant accounting policies', items: [
         'Revenue: sales of goods are recognised when goods are delivered or collected; services when the work is done. Revenue is shown net of VAT, discounts and returns.',
@@ -1942,7 +1942,7 @@
       td{padding:5px 6px;border-bottom:1px solid #EEF1F6}td.in{padding-left:18px}tr.h td{font-weight:800;padding-top:12px;border-bottom:none}tr.sub td{font-weight:800;border-top:1px solid #0B1A33}tr.grand td{font-weight:800;border-top:1.5px solid #0B1A33;border-bottom:3px double #0B1A33}
       .ft{margin-top:16px;color:#8A98B0;font-size:9.5px}ul{margin:4px 0 0 18px;padding:0}li{margin-bottom:3px}.sig{display:flex;gap:40px;margin-top:40px}.sig div{flex:1;border-top:1px solid #0B1A33;padding-top:6px;font-weight:700}
       ol{line-height:1.9}@page{size:A4;margin:14mm}</style></head><body>
-      <section class="cover"><div class="eh">Annual report</div><h1>${esc(m.company)}</h1><div class="big">Financial statements — ${esc(m.periodA)}</div><div class="s" style="margin-top:14px">${m.tin ? 'TIN ' + esc(m.tin) + ' · ' : ''}Plot 14, Industrial Area, Kampala, Uganda</div>
+      <section class="cover"><div class="eh">Annual report</div><h1>${esc(m.company)}</h1><div class="big">Financial statements — ${esc(m.periodA)}</div><div class="s" style="margin-top:14px">${m.tin ? 'TIN ' + esc(m.tin) + ' · ' : ''}${esc((window.PPS_COMPANY && window.PPS_COMPANY.address) || 'Kampala, Uganda')}</div>
         <div class="s">Prepared under the IFRS for SMEs Accounting Standard · Draft for directors' review — not audited</div>
         <h3 style="margin-top:30px">Contents</h3><ol><li>Statement of profit or loss</li><li>Statement of financial position</li><li>Statement of changes in equity</li><li>Statement of cash flows</li><li>Notes to the financial statements</li><li>Directors' approval</li></ol></section>
       ${page('Statement of profit or loss', 'For the ' + (m.partial ? 'period ' : 'year ') + m.periodA, tbl(pk.pl, cols))}

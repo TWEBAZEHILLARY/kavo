@@ -137,6 +137,10 @@
   function buildQuotationHTML(q) {
     const t = totalsOf(q);
     const hasBrand = (q.items || []).some((it) => String(it.brand || '').trim());
+    // v60: "Hide VAT on printout" — no VAT column and no VAT lines on the PDF. Prices are
+    // printed as the client pays them (VAT folded into exclusive lines), so lines add up to the total.
+    const hv = !!q.hideVat;
+    const shownUnit = (it) => (Number(it.unitPrice) || 0) * (hv && itemVat(q, it) === 'exclusive' ? 1 + VAT_RATE : 1);
     const rows = (q.items || []).map((it, i) => `
       <tr>
         <td class="c">${i + 1}</td>
@@ -144,9 +148,9 @@
         <td class="pn">${esc(it.description)}</td>
         <td class="c">${esc(it.uom)}</td>
         <td class="r">${Number(it.qty || 0).toLocaleString('en-US')}</td>
-        <td class="r">${fmtMoney(it.unitPrice, q.currency)}</td>
-        <td class="c">${VAT_LBL[itemVat(q, it)]}</td>
-        <td class="r">${fmtMoney((Number(it.qty) || 0) * (Number(it.unitPrice) || 0), q.currency)}</td>
+        <td class="r">${fmtMoney(shownUnit(it), q.currency)}</td>
+        ${hv ? '' : `<td class="c">${VAT_LBL[itemVat(q, it)]}</td>`}
+        <td class="r">${fmtMoney((Number(it.qty) || 0) * shownUnit(it), q.currency)}</td>
       </tr>`).join('');
     return `
     <div class="pq">
@@ -191,9 +195,9 @@
 
       <table class="pq-items">
         <thead><tr>
-          <th class="c">#</th><th>Item Code</th>${hasBrand ? '<th>Brand</th>' : ''}<th>Description</th><th class="c">UOM</th><th class="r">Qty</th><th class="r">Unit Price</th><th class="c">VAT</th><th class="r">Amount</th>
+          <th class="c">#</th><th>Item Code</th>${hasBrand ? '<th>Brand</th>' : ''}<th>Description</th><th class="c">UOM</th><th class="r">Qty</th><th class="r">Unit Price</th>${hv ? '' : '<th class="c">VAT</th>'}<th class="r">Amount</th>
         </tr></thead>
-        <tbody>${rows || '<tr><td colspan="${hasBrand ? 9 : 8}" class="c muted">No items</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="${(hasBrand ? 9 : 8) - (hv ? 1 : 0)}" class="c muted">No items</td></tr>'}</tbody>
       </table>
 
       <div class="pq-bottom">
@@ -201,17 +205,17 @@
           <div class="pq-lbl">Terms &amp; Conditions</div>
           <ol>
             <li>This quotation is valid until the date shown above; prices are subject to change thereafter.</li>
-            <li>Prices are quoted in ${esc((CURRENCIES[q.currency] || {}).code || q.currency)} and are ${t.mode === 'exempt' ? 'VAT exempt' : t.mode === 'inclusive' ? 'inclusive of VAT' : t.mode === 'exclusive' ? 'exclusive of VAT; VAT is added in the totals' : 'inclusive, exclusive or exempt of VAT as marked on each line'}.</li>
+            <li>Prices are quoted in ${esc((CURRENCIES[q.currency] || {}).code || q.currency)}${hv ? '.' : ' and are ' + (t.mode === 'exempt' ? 'VAT exempt' : t.mode === 'inclusive' ? 'inclusive of VAT' : t.mode === 'exclusive' ? 'exclusive of VAT; VAT is added in the totals' : 'inclusive, exclusive or exempt of VAT as marked on each line') + '.'}</li>
             <li>Delivery lead time confirmed on receipt of a purchase order and applicable deposit.</li>
             <li>Goods remain the property of ${esc(COMPANY.name)} until paid in full.</li>
             <li>Warranty per manufacturer terms; claims handled through KAVO.</li>
           </ol>
         </div>
         <div class="pq-totals">
-          <div class="pq-trow"><span>Subtotal (excl. VAT)</span><strong>${fmtMoney(t.subtotal, q.currency)}</strong></div>
+          ${hv ? '' : `<div class="pq-trow"><span>Subtotal (excl. VAT)</span><strong>${fmtMoney(t.subtotal, q.currency)}</strong></div>
           ${t.exempt > 0 ? `<div class="pq-trow"><span>VAT exempt items</span><strong>${fmtMoney(t.exempt, q.currency)}</strong></div>` : ''}
-          <div class="pq-trow"><span>VAT (18%)</span><strong>${t.mode === 'exempt' ? 'Exempt' : fmtMoney(t.vat, q.currency)}</strong></div>
-          <div class="pq-trow pq-grand"><span>Grand Total</span><strong>${fmtMoney(t.grand, q.currency)}</strong></div>
+          <div class="pq-trow"><span>VAT (18%)</span><strong>${t.mode === 'exempt' ? 'Exempt' : fmtMoney(t.vat, q.currency)}</strong></div>`}
+          <div class="pq-trow pq-grand"><span>${hv ? 'Total' : 'Grand Total'}</span><strong>${fmtMoney(t.grand, q.currency)}</strong></div>
         </div>
       </div>
 

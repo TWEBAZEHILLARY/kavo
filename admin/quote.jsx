@@ -203,6 +203,12 @@
               <span><span style={{ display: 'block', fontSize: 13.5, fontWeight: 800, color: T.ink }}>No VAT (VAT exempt)</span><span style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: T.sub, marginTop: 2 }}>Applies to the whole quotation</span></span>
               <span style={{ position: 'relative', width: 40, height: 22, borderRadius: 999, background: q.vatExempt ? T.blue : T.line, transition: 'background .18s', flexShrink: 0 }}><span style={{ position: 'absolute', top: 3, left: q.vatExempt ? 21 : 3, width: 16, height: 16, borderRadius: 999, background: '#fff', transition: 'left .18s', boxShadow: '0 1px 2px rgba(0,0,0,.2)' }}></span></span>
             </button>
+            {/* v60: leave VAT off the printout (amounts unchanged; VAT folded into the line prices) */}
+            <button onClick={() => setQ((s) => ({ ...s, hideVat: !s.hideVat }))} aria-pressed={!!q.hideVat}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '11px 15px', border: 'none', borderTop: `1px solid ${T.line}`, background: q.hideVat ? T.blueWash : '#fff', cursor: 'pointer', fontFamily: F, textAlign: 'left' }}>
+              <span><span style={{ display: 'block', fontSize: 13.5, fontWeight: 800, color: T.ink }}>Hide VAT on printout</span><span style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: T.sub, marginTop: 2 }}>{q.hideVat ? 'PDF shows prices and one total, no VAT column or VAT lines' : 'PDF shows the VAT column, subtotal and VAT lines'}</span></span>
+              <span style={{ position: 'relative', width: 40, height: 22, borderRadius: 999, background: q.hideVat ? T.blue : T.line, transition: 'background .18s', flexShrink: 0 }}><span style={{ position: 'absolute', top: 3, left: q.hideVat ? 21 : 3, width: 16, height: 16, borderRadius: 999, background: '#fff', transition: 'left .18s', boxShadow: '0 1px 2px rgba(0,0,0,.2)' }}></span></span>
+            </button>
           </div>
         </div>
       </Modal>
