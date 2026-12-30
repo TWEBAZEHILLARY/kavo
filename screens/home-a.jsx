@@ -17,7 +17,7 @@
 
   function FooterLink({ label, onClick }) {
     const [hover, setHover] = React.useState(false);
-    return <div onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+    return <div onClick={onClick} role="link" tabIndex={0} className="kg-link" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick && onClick(); } }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
       style={{ fontSize: 13.5, marginBottom: 9, cursor: 'pointer', color: hover ? '#fff' : 'inherit', transition: 'color .15s', width: 'fit-content' }}>{label}</div>;
   }
 
@@ -40,7 +40,7 @@
             display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 3px 8px rgba(229,72,77,.4)' }}><Icon name="fire" size={17} color="#fff" /></div>}
         </div>
         <div style={{ padding: '13px 14px 15px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.blue, letterSpacing: 0.4, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, letterSpacing: 0.4, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
           <div style={{ fontSize: 14, fontWeight: 600, color: T.ink, lineHeight: 1.32, margin: '5px 0 8px', minHeight: 37 }}>{p.name}</div>
           {p.reviews > 0 ? <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
             <Stars value={p.rating} size={13} /><span style={{ fontSize: 12, color: T.sub, fontWeight: 600 }}>{p.rating} ({p.reviews})</span>
@@ -277,7 +277,7 @@
                       style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '11px 14px', cursor: 'pointer', background: i === active ? T.surface : '#fff', borderBottom: i < results.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                       <div style={{ width: 46, height: 46, borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, flexShrink: 0 }}><ProductShot alt={p.name} icon={p.icon} img={p.image} bg={T.surface} tint="#A6B4CC" pad={10} /></div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 800, color: T.blue, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
+                        <div style={{ fontSize: 11.5, fontWeight: 800, color: T.sub, letterSpacing: 0.3, textTransform: 'uppercase' }}>{p.brand || p.cat}</div>
                         <div style={{ fontSize: 13.5, fontWeight: 600, color: T.ink, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: T.sub, marginTop: 1 }}><span className="kg-sku">{p.sku}</span></div>
                       </div>
